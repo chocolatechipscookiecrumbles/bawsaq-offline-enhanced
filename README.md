@@ -24,6 +24,8 @@ For an authorized offline smoke test on that pairing, place the locally built `B
 
 To roll back the mod, close the game and remove the deployed `BawsaqOffline.dll`. Archive the data directory separately if you want to retain the market. Track loader files independently of the mod.
 
+For the opt-in development test, `%LOCALAPPDATA%\BawsaqOffline\startup.log` records whether the adapter was constructed, whether Story Mode became ready, and whether the host delivered F10. The file is replaced when the adapter starts and capped at 30 lines per run.
+
 ## Using the trading screen
 
 - **F10** opens the exchange. **Esc** closes it.
