@@ -10,6 +10,7 @@ namespace BawsaqOffline
     public sealed class OfflineExchange : Script
     {
         private readonly string dataDirectory;
+        private readonly string diagnosticPath;
         private readonly TradingScreen screen = new TradingScreen();
         private MarketSession market;
         private bool failed;
@@ -20,23 +21,52 @@ namespace BawsaqOffline
         public OfflineExchange()
         {
             string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrEmpty(localData))
+            string scriptDirectory = Path.GetDirectoryName(typeof(OfflineExchange).Assembly.Location);
+            string adjacentConfig = Path.Combine(scriptDirectory, "BawsaqOffline.ini");
+            bool hasAdjacentConfig = File.Exists(adjacentConfig);
+            if (!string.IsNullOrEmpty(localData))
+                dataDirectory = Path.Combine(localData, "BawsaqOffline");
+            if (!hasAdjacentConfig && dataDirectory == null)
                 return;
-            dataDirectory = Path.Combine(localData, "BawsaqOffline");
+
+            string config = hasAdjacentConfig ? adjacentConfig : Path.Combine(dataDirectory, "config.ini");
+            diagnosticPath = hasAdjacentConfig ? Path.Combine(scriptDirectory, "BawsaqOffline.startup.log") :
+                Path.Combine(dataDirectory, "startup.log");
 
             try
             {
+                if (!ModConfiguration.TestBuildEnabled(config))
+                {
+                    if (hasAdjacentConfig)
+                        Diagnostic("Adapter disabled by " + config + ".");
+                    return;
+                }
+
+                Diagnostic("Adapter constructed. Test configuration: " + config + ".");
+                if (dataDirectory == null)
+                {
+                    Diagnostic("Market inactive because Windows did not provide a Local AppData folder.");
+                    return;
+                }
+
                 using (Process process = Process.GetCurrentProcess())
                 {
-                    FileVersionInfo file = process.MainModule.FileVersionInfo;
-                    var version = new Version(file.FileMajorPart, file.FileMinorPart, file.FileBuildPart, file.FilePrivatePart);
-                    if (!StoryModeGate.AllowsBuild(Path.GetFileName(file.FileName), version,
-                        ModConfiguration.TestBuildEnabled(Path.Combine(dataDirectory, "config.ini"))))
+                    string executable = process.MainModule.FileName;
+                    string reportedVersion = FileVersionInfo.GetVersionInfo(executable).FileVersion;
+                    Diagnostic("Process image: " + executable + ". File version: " + reportedVersion + ".");
+                    Version version;
+                    if (!Version.TryParse(reportedVersion, out version) ||
+                        !StoryModeGate.AllowsBuild(Path.GetFileName(executable), version, true))
+                    {
+                        Diagnostic("Market inactive because the executable or file version is unsupported.");
                         return;
+                    }
                 }
             }
             catch (Exception exception)
             {
+                if (hasAdjacentConfig)
+                    Diagnostic("Adapter initialization stopped: " + exception.GetType().Name + " " + exception.Message);
                 Trace.TraceError("BAWSAQ Offline startup: " + exception.Message);
                 return;
             }
@@ -44,7 +74,8 @@ namespace BawsaqOffline
             Tick += OnTick;
             KeyDown += OnKeyDown;
             Aborted += (sender, args) => Suspend();
-            Diagnostic("Adapter loaded for GTA V Enhanced " + StoryModeGate.TestBuild + ".");
+            Diagnostic("Adapter active for GTA V Enhanced " + StoryModeGate.TestBuild + ". Market directory: " +
+                dataDirectory + ".");
         }
 
         private void OnTick(object sender, EventArgs args)
@@ -192,13 +223,12 @@ namespace BawsaqOffline
                 return;
 
             string line = DateTimeOffset.Now.ToString("O") + " " + message + Environment.NewLine;
-            string path = Path.Combine(dataDirectory, "startup.log");
             try
             {
                 if (diagnosticLines == 0)
-                    File.WriteAllText(path, line);
+                    File.WriteAllText(diagnosticPath, line);
                 else
-                    File.AppendAllText(path, line);
+                    File.AppendAllText(diagnosticPath, line);
                 diagnosticLines++;
             }
             catch (IOException) { }

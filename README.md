@@ -20,11 +20,11 @@ To also compile the in-game adapter, supply the path to a reviewed SHVDN v3 API 
 
 The GTA adapter starts disabled. Its only candidate is Enhanced executable `GTA5_Enhanced.exe` version `1.0.1013.20`. A launcher-verified installation and a trusted Script Hook V and ScriptHookVDotNet Enhanced pairing for that exact build are prerequisites for a runtime smoke test. Script Hook V is a separately supplied runtime. Its public SDK does not establish a source build for the runtime itself.
 
-For an authorized offline smoke test on that pairing, place the locally built `BawsaqOffline.dll` in the host's script-loading directory. Copy `config.ini.example` to `%LOCALAPPDATA%\BawsaqOffline\config.ini` and set `EnableUnverifiedTestBuild=true` for that test. Use a backed-up Story Mode save. Check menu open and close, all three protagonist accounts, a purchase and sale, sleeping across a market close, an older save reload, and a full exit and restart. Confirm that a build mismatch leaves the adapter inactive and exercise Online and transition states through the standalone gate tests.
+For an authorized offline smoke test on that pairing, place the locally built `BawsaqOffline.dll` in the host's script-loading directory. Copy `config.ini.example` beside the DLL as `BawsaqOffline.ini` and set `EnableUnverifiedTestBuild=true` for that test. When the adjacent configuration is absent, the adapter reads `%LOCALAPPDATA%\BawsaqOffline\config.ini`. Use a backed-up Story Mode save. Check menu open and close, all three protagonist accounts, a purchase and sale, sleeping across a market close, an older save reload, and a full exit and restart. Confirm that a build mismatch leaves the adapter inactive and exercise Online and transition states through the standalone gate tests.
 
 To roll back the mod, close the game and remove the deployed `BawsaqOffline.dll`. Archive the data directory separately if you want to retain the market. Track loader files independently of the mod.
 
-For the opt-in development test, `%LOCALAPPDATA%\BawsaqOffline\startup.log` records whether the adapter was constructed, whether Story Mode became ready, and whether the host delivered F10. The file is replaced when the adapter starts and capped at 30 lines per run.
+For the opt-in development test, `BawsaqOffline.startup.log` beside the DLL records the executable build, the active configuration, Story Mode readiness, and whether the host delivered F10. The Local AppData configuration uses `%LOCALAPPDATA%\BawsaqOffline\startup.log`. The file is replaced when the adapter starts and capped at 30 lines per run.
 
 ## Using the trading screen
 
