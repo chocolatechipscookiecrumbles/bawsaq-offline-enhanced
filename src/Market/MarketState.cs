@@ -29,7 +29,7 @@ namespace BawsaqOffline
 
         public DateTime GameTime
         {
-            get { return new DateTime(Slot * MarketState.TicksPerSlot); }
+            get { return new DateTime(Slot * QuoteSeries.TicksPerSlot); }
         }
 
         public int Price(int company)
@@ -41,9 +41,6 @@ namespace BawsaqOffline
     [DataContract]
     internal sealed class MarketState
     {
-        internal const long TicksPerSlot = TimeSpan.TicksPerMinute * MarketRules.MinutesPerStep;
-        internal static readonly long LastPossibleSlot = DateTime.MaxValue.Ticks / TicksPerSlot;
-
         [DataMember(IsRequired = true)] public int Version;
         [DataMember(IsRequired = true)] public long ObservedSlot;
         [DataMember(IsRequired = true)] public long Sequence;
@@ -90,7 +87,7 @@ namespace BawsaqOffline
         public void Validate()
         {
             Require(Version == 1, "Unsupported market state version.");
-            Require(ObservedSlot >= -1 && ObservedSlot <= LastPossibleSlot, "Invalid game clock.");
+            Require(ObservedSlot >= -1 && ObservedSlot <= QuoteSeries.LastPossibleSlot, "Invalid game clock.");
             Require(Sequence >= 0 && Sequence <= long.MaxValue - MarketRules.MaxCatchUpSteps,
                 "Invalid market sequence.");
             Require(RandomState != 0, "Invalid random state.");
@@ -118,7 +115,7 @@ namespace BawsaqOffline
             {
                 Require(close != null && close.Sequence > previous && close.Sequence <= Sequence,
                     "Invalid close sequence.");
-                Require(close.Slot >= 0 && close.Slot <= LastPossibleSlot &&
+                Require(close.Slot >= 0 && close.Slot <= QuoteSeries.LastPossibleSlot &&
                     close.Slot % MarketRules.HistoryEverySteps == 0, "Invalid close time.");
                 Require(close.Prices != null && close.Prices.Length == Companies.All.Count, "Invalid close prices.");
                 for (int company = 0; company < close.Prices.Length; company++)

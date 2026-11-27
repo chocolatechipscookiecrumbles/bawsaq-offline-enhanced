@@ -15,14 +15,26 @@ New-Item -Path $outputDirectory -ItemType Directory -Force | Out-Null
 $coreSources = @('Market', 'Configuration', 'Persistence') | ForEach-Object {
     Get-ChildItem -LiteralPath (Join-Path $sourceRoot $_) -File -Filter '*.cs' | Select-Object -ExpandProperty FullName
 }
+$coreSources += Join-Path $sourceRoot 'Quotes\QuoteSeries.cs'
+$quoteFeedSource = Join-Path $sourceRoot 'Quotes\NativeQuoteFeed.cs'
 $commonFlags = @('/nologo', '/optimize+', '/warnaserror+', '/reference:System.Runtime.Serialization.dll', '/reference:System.Xml.dll')
 $testExe = Join-Path $outputDirectory 'BawsaqOffline.Tests.exe'
 $testSource = Join-Path $PSScriptRoot 'tests\Program.cs'
-& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources $testSource
+& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources $quoteFeedSource $testSource
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 
 & $testExe
 if ($LASTEXITCODE -ne 0) { throw 'Market tests failed.' }
+
+$quoteSources = @(
+    (Join-Path $sourceRoot 'Configuration\Companies.cs')
+    (Join-Path $sourceRoot 'Persistence\SnapshotStore.cs')
+) + @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'Quotes') -File -Filter '*.cs' |
+    Select-Object -ExpandProperty FullName)
+$quoteDll = Join-Path $outputDirectory 'BawsaqOffline.NativeQuotes.dll'
+& $compiler @commonFlags /target:library "/out:$quoteDll" @quoteSources
+if ($LASTEXITCODE -ne 0) { throw 'Native quote provider build failed.' }
+Write-Output "Built $quoteDll"
 
 if ($ShvdnReference) {
     $reference = (Get-Item -LiteralPath $ShvdnReference).FullName

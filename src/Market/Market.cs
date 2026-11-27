@@ -4,7 +4,6 @@ namespace BawsaqOffline
 {
     internal static class Market
     {
-        private const int BasisPoints = 10000;
         private static readonly int Betta = Companies.IndexOf("BET");
         private static readonly int Fruit = Companies.IndexOf("FRT");
         private static readonly int Facade = Companies.IndexOf("FAC");
@@ -12,49 +11,13 @@ namespace BawsaqOffline
 
         public static bool Observe(MarketState state, DateTime gameTime)
         {
-            long slot = gameTime.Ticks / MarketState.TicksPerSlot;
-            if (state.ObservedSlot == slot)
-                return false;
-            if (state.ObservedSlot < 0 || slot < state.ObservedSlot)
-            {
-                // Loading an older Story Mode save moves the clock, while the market keeps its state.
-                state.ObservedSlot = slot;
-                return true;
-            }
-
-            long first = Math.Max(state.ObservedSlot + 1, slot - MarketRules.MaxCatchUpSteps + 1);
-            for (long step = first; step <= slot; step++)
+            return QuoteSeries.Observe(ref state.ObservedSlot, gameTime, step =>
             {
                 state.Sequence++;
-                UpdatePrices(state);
+                QuoteSeries.Advance(state.Offsets, ref state.RandomState);
                 if (step % MarketRules.HistoryEverySteps == 0)
                     RecordClose(state, step);
-            }
-            state.ObservedSlot = slot;
-            return true;
-        }
-
-        private static void UpdatePrices(MarketState state)
-        {
-            for (int company = 0; company < state.Offsets.Length; company++)
-            {
-                int previous = state.Offsets[company];
-                int pull = -Math.Sign(previous) * ((Math.Abs(previous) + 9) / 10);
-                int volatility = Companies.All[company].OpeningCents < 2500 ? 85 : 55;
-                int shock = (int)(NextRandom(state) % (uint)(2 * volatility + 1)) - volatility;
-                state.Offsets[company] = Math.Max(-MarketRules.BaseBandBasisPoints,
-                    Math.Min(MarketRules.BaseBandBasisPoints, previous + pull + shock));
-            }
-        }
-
-        private static uint NextRandom(MarketState state)
-        {
-            uint value = state.RandomState;
-            value ^= value << 13;
-            value ^= value >> 17;
-            value ^= value << 5;
-            state.RandomState = value;
-            return value;
+            });
         }
 
         private static void RecordClose(MarketState state, long slot)
@@ -70,7 +33,7 @@ namespace BawsaqOffline
 
         public static int BasePrice(MarketState state, int company)
         {
-            return Scale(Companies.All[company].OpeningCents, state.Offsets[company]);
+            return QuoteSeries.BasePrice(state.Offsets, company);
         }
 
         public static int Price(MarketState state, int company)
@@ -85,7 +48,7 @@ namespace BawsaqOffline
             else if (company == Vapid)
                 effect = EventEffect(state, StoryEvent.Bus, -5000, 0, 96);
 
-            return Scale(BasePrice(state, company), effect);
+            return QuoteSeries.Scale(BasePrice(state, company), effect);
         }
 
         private static int EventEffect(MarketState state, StoryEvent storyEvent, int peak, int rise, int recovery)
@@ -100,11 +63,6 @@ namespace BawsaqOffline
             if (elapsed >= rise + recovery)
                 return 0;
             return (int)(peak * (rise + recovery - elapsed) / recovery);
-        }
-
-        private static int Scale(int price, int offset)
-        {
-            return Math.Max(1, (price * (BasisPoints + offset) + BasisPoints / 2) / BasisPoints);
         }
 
         public static string Trade(MarketState state, Protagonist protagonist, int company, int shares, bool buy)

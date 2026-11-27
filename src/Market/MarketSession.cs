@@ -48,7 +48,7 @@ namespace BawsaqOffline
 
         public void Observe(DateTime gameTime)
         {
-            if (gameTime.Ticks / MarketState.TicksPerSlot == state.ObservedSlot)
+            if (gameTime.Ticks / QuoteSeries.TicksPerSlot == state.ObservedSlot)
                 return;
 
             var next = state.Copy();

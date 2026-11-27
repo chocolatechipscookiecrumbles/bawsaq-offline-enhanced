@@ -1,6 +1,6 @@
 # BAWSAQ Offline for GTA V Enhanced
 
-An independent, offline BAWSAQ simulation for PC Story Mode. It has a separate in-game trading screen with 39 companies, trading balances and portfolios for each protagonist, and price history. The MIT license covers this project's source.
+An offline BAWSAQ project for PC Story Mode. The current development target is a local data provider for GTA V Enhanced's own BAWSAQ website. The earlier standalone exchange remains available as an archived development path. The MIT license covers this project's source.
 
 ## Build and test
 
@@ -10,13 +10,21 @@ On Windows with .NET Framework 4.8, run the following from the project directory
 .\build.ps1
 ```
 
-To also compile the in-game adapter, supply the path to a reviewed SHVDN v3 API assembly. The compiler uses it as a reference. The build runs only the standalone test executable and writes its output to `build\`.
+This runs the standalone tests and builds `build\BawsaqOffline.NativeQuotes.dll`. To also compile the earlier F10 adapter, supply the path to a reviewed SHVDN v3 API assembly. The compiler uses it as a reference.
 
 ```powershell
 .\build.ps1 -ShvdnReference 'C:\path\to\ScriptHookVDotNet3.dll'
 ```
 
-## Development test target
+## Native phone integration
+
+`NativeQuoteFeed` exposes current base quotes and recorded closes in integer cents, keyed by ticker. The eventual adapter owns the feed on the Story Mode script thread and supplies the game clock. `TryGetClose` returns the most recently recorded close at age zero and reports missing samples explicitly. The feed uses a separate `native-quotes.json` snapshot with an exclusive writer lock. It stores the price path and history. The game is intended to own transaction handling, cash, holdings, and story modifiers.
+
+The public decompilation for Enhanced `1.0.1013.20` contains the BAWSAQ pages and stock controller. The controller reads community prices and chart samples before applying the game's own price calculation. The provider library has no game dependency and cannot open the phone page on its own. A Story Mode adapter that passes these quotes and samples into the original pages through an offline route is still unverified. [Exact-build phone script](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c) · [Exact-build stock controller](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/stock_controller.c)
+
+The first in-game milestone is the original BAWSAQ stock detail page showing a quote and accumulated chart closes using only local data. After that, check a one-share buy and sell against character cash on a backed-up Story Mode save, verify holdings after a reload and restart, compare a Lester mission's price movement, and verify the adapter remains inactive on unsupported builds and in Online or transitional states.
+
+## F10 adapter development test target
 
 The GTA adapter starts disabled. Its only candidate is Enhanced executable `GTA5_Enhanced.exe` version `1.0.1013.20`. A launcher-verified installation and a trusted Script Hook V and ScriptHookVDotNet Enhanced pairing for that exact build are prerequisites for a runtime smoke test. Script Hook V is a separately supplied runtime. Its public SDK does not establish a source build for the runtime itself.
 

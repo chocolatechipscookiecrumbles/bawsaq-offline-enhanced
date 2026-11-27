@@ -19,7 +19,7 @@ internal static class Program
         {
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
-            InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety
+            InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory, NativeQuoteSnapshotFailure
         };
         int failures = 0;
         foreach (Action test in tests)
@@ -294,6 +294,99 @@ internal static class Program
                 (signals & 4) != 0, (signals & 8) != 0, (signals & 16) != 0);
             Equal(signals == 3, actual);
         }
+    }
+
+    private static void NativeQuotesAndHistory()
+    {
+        InDirectory(path =>
+        {
+            int latestPrice;
+            DateTime closeTime;
+            int cents;
+            using (var fallback = MarketSession.Open(path))
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                DateTime start = Midnight.AddMinutes(-30);
+                DateTime end = Midnight.AddHours(16);
+                fallback.Observe(start);
+                feed.Observe(start);
+                True(!feed.TryGetClose("VAP", 0, out closeTime, out cents), "Returned unrecorded history.");
+                True(fallback.RecordStoryEvent(StoryEvent.Bus), "Could not apply an overlay-only event.");
+                fallback.Observe(end);
+                feed.Observe(end);
+
+                for (int company = 0; company < Companies.All.Count; company++)
+                {
+                    True(feed.TryGetBasePrice(Companies.All[company].Ticker, out cents), "Missing base quote.");
+                    Equal(fallback.BasePrice(company), cents);
+                }
+
+                True(feed.TryGetBasePrice("vap", out latestPrice), "Lookup did not accept lowercase ticker.");
+                True(latestPrice != fallback.Price(Vapid), "Mission modifier leaked into the native feed.");
+                for (int age = 0; age < 3; age++)
+                {
+                    True(feed.TryGetClose("VAP", age, out closeTime, out cents), "Missing daily close.");
+                    Equal(end.AddHours(-8 * age), closeTime);
+                    if (age == 0)
+                        Equal(latestPrice, cents);
+                }
+
+                True(!feed.TryGetClose("VAP", 3, out closeTime, out cents), "Returned history before first sample.");
+                True(!feed.TryGetClose("VAP", -1, out closeTime, out cents), "Accepted negative history age.");
+                True(!feed.TryGetBasePrice("LCN", out cents), "Returned a quote for an unknown company.");
+                feed.Observe(end.AddMinutes(29));
+                feed.Observe(end.AddHours(-1));
+                True(feed.TryGetBasePrice("VAP", out cents), "Lost quote after save-clock rewind.");
+                Equal(latestPrice, cents);
+            }
+
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                True(feed.TryGetClose("VAP", 0, out closeTime, out cents), "Lost history on reopen.");
+                Equal(Midnight.AddHours(16), closeTime);
+                Equal(latestPrice, cents);
+                feed.Observe(Midnight.AddYears(1));
+                True(feed.TryGetClose("VAP", MarketRules.HistoryLimit - 1, out closeTime, out cents),
+                    "Dropped a retained close.");
+                True(!feed.TryGetClose("VAP", MarketRules.HistoryLimit, out closeTime, out cents),
+                    "Exceeded the history cap.");
+            }
+
+            True(File.Exists(Path.Combine(path, "market.json")), "Fallback snapshot missing.");
+            string snapshot = File.ReadAllText(Path.Combine(path, "native-quotes.json"));
+            True(!snapshot.Contains("Accounts") && !snapshot.Contains("EventStarts"), "Stored fallback state.");
+        });
+    }
+
+    private static void NativeQuoteSnapshotFailure()
+    {
+        InDirectory(path =>
+        {
+            string snapshot = Path.Combine(path, "native-quotes.json");
+            string staging = snapshot + ".tmp";
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                feed.Observe(Midnight);
+                Throws<IOException>(() => NativeQuoteFeed.Open(path));
+                Directory.CreateDirectory(staging);
+                try
+                {
+                    Throws<UnauthorizedAccessException>(() => feed.Observe(Midnight.AddHours(8)));
+                    DateTime time;
+                    int cents;
+                    True(!feed.TryGetClose("BET", 0, out time, out cents), "Published an unsaved close.");
+                }
+                finally
+                {
+                    Directory.Delete(staging);
+                }
+                feed.Observe(Midnight.AddHours(8));
+            }
+
+            File.WriteAllText(snapshot, "{ broken json");
+            Throws<SerializationException>(() => NativeQuoteFeed.Open(path));
+            Equal("{ broken json", File.ReadAllText(snapshot));
+        });
     }
 
     private static void InDirectory(Action<string> test)
