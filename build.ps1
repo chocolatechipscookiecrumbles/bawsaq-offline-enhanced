@@ -1,5 +1,6 @@
 param(
-    [string] $ShvdnReference
+    [string] $ShvdnReference,
+    [switch] $EnableLocalTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,8 +28,15 @@ if ($ShvdnReference) {
     $reference = (Get-Item -LiteralPath $ShvdnReference).FullName
     $gameSources = Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'Game') -File -Filter '*.cs' |
         Select-Object -ExpandProperty FullName
-    $modDll = Join-Path $outputDirectory 'BawsaqOffline.dll'
-    & $compiler @commonFlags /define:TRACE /target:library "/out:$modDll" "/reference:$reference" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll @coreSources @gameSources
+    $adapterDirectory = $outputDirectory
+    if ($EnableLocalTest) {
+        $adapterDirectory = Join-Path $outputDirectory 'local-test'
+        New-Item -Path $adapterDirectory -ItemType Directory -Force | Out-Null
+    }
+    $modDll = Join-Path $adapterDirectory 'BawsaqOffline.dll'
+    $defines = 'TRACE'
+    if ($EnableLocalTest) { $defines += ';BAWSAQ_LOCAL_TEST' }
+    & $compiler @commonFlags "/define:$defines" /target:library "/out:$modDll" "/reference:$reference" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll @coreSources @gameSources
     if ($LASTEXITCODE -ne 0) { throw 'GTA adapter build failed.' }
     Write-Output "Built $modDll"
 }

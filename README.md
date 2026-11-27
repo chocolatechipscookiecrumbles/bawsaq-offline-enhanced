@@ -26,6 +26,8 @@ To roll back the mod, close the game and remove the deployed `BawsaqOffline.dll`
 
 For the opt-in development test, `BawsaqOffline.startup.log` beside the DLL records the executable build, the active configuration, Story Mode readiness, and whether the host delivered F10. The Local AppData configuration uses `%LOCALAPPDATA%\BawsaqOffline\startup.log`. The file is replaced when the adapter starts and capped at 30 lines per run.
 
+For activation diagnostics, add `-EnableLocalTest` to the adapter build command. This puts a separate DLL in `build\local-test\` with activation opted in at compile time. The exact Enhanced build and Story Mode checks still apply. This build shows a one-time message when the exchange is ready. To disable it, remove its deployed DLL while the game is closed.
+
 ## Using the trading screen
 
 - **F10** opens the exchange. **Esc** closes it.

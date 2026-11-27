@@ -8,10 +8,12 @@ namespace BawsaqOffline
         // This executable version is the development target. Release support requires a smoke test.
         internal static readonly Version TestBuild = new Version(1, 0, 1013, 20);
 
-        public static bool AllowsBuild(string executableName, Version version, bool enableTestBuild)
+        public static bool AllowsHostBuild(Version version, bool enableTestBuild)
         {
-            return enableTestBuild && version == TestBuild &&
-                string.Equals(executableName, "GTA5_Enhanced.exe", StringComparison.OrdinalIgnoreCase);
+            // SHVDN Enhanced adds one to the file version's major component for Enhanced executables.
+            return enableTestBuild && version != null && version.Major == TestBuild.Major + 1 &&
+                version.Minor == TestBuild.Minor && version.Build == TestBuild.Build &&
+                version.Revision == TestBuild.Revision;
         }
 
         public static bool AllowsSession(bool playerReady, bool storyProtagonist, bool online,

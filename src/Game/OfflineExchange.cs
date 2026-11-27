@@ -9,73 +9,68 @@ namespace BawsaqOffline
 {
     public sealed class OfflineExchange : Script
     {
-        private readonly string dataDirectory;
-        private readonly string diagnosticPath;
+#if BAWSAQ_LOCAL_TEST
+        private static readonly bool LocalTestBuild = true;
+#else
+        private static readonly bool LocalTestBuild = false;
+#endif
+        private string dataDirectory;
+        private string diagnosticPath;
         private readonly TradingScreen screen = new TradingScreen();
         private MarketSession market;
+        private bool initialized;
+        private bool enabled;
         private bool failed;
+        private bool storyPlayerVerified;
+        private bool showedReady;
         private Protagonist player;
         private string lastStatus;
         private int diagnosticLines;
 
         public OfflineExchange()
         {
+            Tick += OnTick;
+            KeyDown += OnKeyDown;
+            Aborted += (sender, args) => Suspend();
+        }
+
+        private bool Initialize()
+        {
+            if (initialized)
+                return enabled;
+            initialized = true;
+
             string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string scriptDirectory = Path.GetDirectoryName(typeof(OfflineExchange).Assembly.Location);
             string adjacentConfig = Path.Combine(scriptDirectory, "BawsaqOffline.ini");
             bool hasAdjacentConfig = File.Exists(adjacentConfig);
             if (!string.IsNullOrEmpty(localData))
                 dataDirectory = Path.Combine(localData, "BawsaqOffline");
-            if (!hasAdjacentConfig && dataDirectory == null)
-                return;
 
-            string config = hasAdjacentConfig ? adjacentConfig : Path.Combine(dataDirectory, "config.ini");
-            diagnosticPath = hasAdjacentConfig ? Path.Combine(scriptDirectory, "BawsaqOffline.startup.log") :
-                Path.Combine(dataDirectory, "startup.log");
+            string config = hasAdjacentConfig ? adjacentConfig :
+                (dataDirectory == null ? null : Path.Combine(dataDirectory, "config.ini"));
+            bool testRequested = LocalTestBuild || (config != null && ModConfiguration.TestBuildEnabled(config));
+            if (!testRequested)
+                return false;
 
-            try
+            diagnosticPath = LocalTestBuild || hasAdjacentConfig
+                ? Path.Combine(scriptDirectory, "BawsaqOffline.startup.log")
+                : Path.Combine(dataDirectory, "startup.log");
+            Version hostVersion = Game.FileVersion;
+            Diagnostic("First callback received. Scripting host game version: " + hostVersion + ".");
+            if (!StoryModeGate.AllowsHostBuild(hostVersion, testRequested))
             {
-                if (!ModConfiguration.TestBuildEnabled(config))
-                {
-                    if (hasAdjacentConfig)
-                        Diagnostic("Adapter disabled by " + config + ".");
-                    return;
-                }
-
-                Diagnostic("Adapter constructed. Test configuration: " + config + ".");
-                if (dataDirectory == null)
-                {
-                    Diagnostic("Market inactive because Windows did not provide a Local AppData folder.");
-                    return;
-                }
-
-                using (Process process = Process.GetCurrentProcess())
-                {
-                    string executable = process.MainModule.FileName;
-                    string reportedVersion = FileVersionInfo.GetVersionInfo(executable).FileVersion;
-                    Diagnostic("Process image: " + executable + ". File version: " + reportedVersion + ".");
-                    Version version;
-                    if (!Version.TryParse(reportedVersion, out version) ||
-                        !StoryModeGate.AllowsBuild(Path.GetFileName(executable), version, true))
-                    {
-                        Diagnostic("Market inactive because the executable or file version is unsupported.");
-                        return;
-                    }
-                }
+                Diagnostic("Market inactive because the scripting host reported an unsupported game build.");
+                return false;
             }
-            catch (Exception exception)
+            if (dataDirectory == null)
             {
-                if (hasAdjacentConfig)
-                    Diagnostic("Adapter initialization stopped: " + exception.GetType().Name + " " + exception.Message);
-                Trace.TraceError("BAWSAQ Offline startup: " + exception.Message);
-                return;
+                Diagnostic("Market inactive because Windows did not provide a Local AppData folder.");
+                return false;
             }
-
-            Tick += OnTick;
-            KeyDown += OnKeyDown;
-            Aborted += (sender, args) => Suspend();
-            Diagnostic("Adapter active for GTA V Enhanced " + StoryModeGate.TestBuild + ". Market directory: " +
-                dataDirectory + ".");
+            enabled = true;
+            Diagnostic("Accepted GTA V Enhanced " + StoryModeGate.TestBuild + ". Market directory: " + dataDirectory + ".");
+            return true;
         }
 
         private void OnTick(object sender, EventArgs args)
@@ -109,10 +104,15 @@ namespace BawsaqOffline
 
         private bool PrepareMarket()
         {
+            storyPlayerVerified = false;
+            if (!Initialize())
+                return false;
+
             Protagonist current;
             DateTime clock;
             string reason;
-            if (!TryReadStoryPlayer(out current, out reason) || !TryReadClock(out clock, out reason))
+            storyPlayerVerified = TryReadStoryPlayer(out current, out reason);
+            if (!storyPlayerVerified || !TryReadClock(out clock, out reason))
             {
                 Status(reason);
                 Suspend();
@@ -127,6 +127,11 @@ namespace BawsaqOffline
             player = current;
             market.Observe(clock);
             Status("Market ready in Story Mode.");
+            if (!showedReady && LocalTestBuild)
+            {
+                GTA.UI.Screen.ShowSubtitle("BAWSAQ Offline ready. Press F10 to trade.", 5000);
+                showedReady = true;
+            }
             return true;
         }
 
@@ -205,6 +210,8 @@ namespace BawsaqOffline
                 failed = true;
                 Suspend();
                 Diagnostic("Adapter stopped: " + exception.GetType().Name + " " + exception.Message);
+                if (storyPlayerVerified)
+                    GTA.UI.Screen.ShowSubtitle("BAWSAQ Offline stopped. Check the startup log.", 5000);
                 Trace.TraceError("BAWSAQ Offline stopped: " + exception.Message);
             }
         }
@@ -219,7 +226,7 @@ namespace BawsaqOffline
 
         private void Diagnostic(string message)
         {
-            if (diagnosticLines >= 30)
+            if (diagnosticPath == null || diagnosticLines >= 30)
                 return;
 
             string line = DateTimeOffset.Now.ToString("O") + " " + message + Environment.NewLine;

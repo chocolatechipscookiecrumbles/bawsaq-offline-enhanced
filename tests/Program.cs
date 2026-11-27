@@ -247,11 +247,12 @@ internal static class Program
 
     private static void BuildAndSessionSafety()
     {
-        Version tested = StoryModeGate.TestBuild;
-        True(StoryModeGate.AllowsBuild("GTA5_Enhanced.exe", tested, true), "Expected development target.");
-        True(!StoryModeGate.AllowsBuild("GTA5_Enhanced.exe", tested, false), "Test target must be opt-in.");
-        True(!StoryModeGate.AllowsBuild("GTA5.exe", tested, true), "Allowed Legacy.");
-        True(!StoryModeGate.AllowsBuild("GTA5_Enhanced.exe", new Version(1, 0, 1158, 13), true),
+        var tested = new Version(2, 0, 1013, 20);
+        True(StoryModeGate.AllowsHostBuild(tested, true), "Expected development target.");
+        True(!StoryModeGate.AllowsHostBuild(tested, false), "Test target must be opt-in.");
+        True(!StoryModeGate.AllowsHostBuild(StoryModeGate.TestBuild, true), "Allowed an unmarked edition.");
+        True(!StoryModeGate.AllowsHostBuild(null, true), "Allowed an unknown game build.");
+        True(!StoryModeGate.AllowsHostBuild(new Version(2, 0, 1158, 13), true),
             "Allowed an unsupported build.");
 
         for (int signals = 0; signals < 32; signals++)
