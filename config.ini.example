@@ -1,0 +1,2 @@
+# Development target only. Keep false until the exact game and host pairing is ready for an offline smoke test.
+EnableUnverifiedTestBuild=false

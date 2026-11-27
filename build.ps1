@@ -1,0 +1,37 @@
+param(
+    [string] $ShvdnReference
+)
+
+$ErrorActionPreference = 'Stop'
+$sourceRoot = Join-Path $PSScriptRoot 'src'
+$outputDirectory = Join-Path $PSScriptRoot 'build'
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+    throw 'The Windows .NET Framework C# compiler was not found.'
+}
+
+New-Item -Path $outputDirectory -ItemType Directory -Force | Out-Null
+$coreSources = @('Market', 'Configuration', 'Persistence') | ForEach-Object {
+    Get-ChildItem -LiteralPath (Join-Path $sourceRoot $_) -File -Filter '*.cs' | Select-Object -ExpandProperty FullName
+}
+$commonFlags = @('/nologo', '/optimize+', '/warnaserror+', '/reference:System.Runtime.Serialization.dll', '/reference:System.Xml.dll')
+$testExe = Join-Path $outputDirectory 'BawsaqOffline.Tests.exe'
+$testSource = Join-Path $PSScriptRoot 'tests\Program.cs'
+& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources $testSource
+if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
+
+& $testExe
+if ($LASTEXITCODE -ne 0) { throw 'Market tests failed.' }
+
+if ($ShvdnReference) {
+    $reference = (Get-Item -LiteralPath $ShvdnReference).FullName
+    $gameSources = Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'Game') -File -Filter '*.cs' |
+        Select-Object -ExpandProperty FullName
+    $modDll = Join-Path $outputDirectory 'BawsaqOffline.dll'
+    & $compiler @commonFlags /define:TRACE /target:library "/out:$modDll" "/reference:$reference" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll @coreSources @gameSources
+    if ($LASTEXITCODE -ne 0) { throw 'GTA adapter build failed.' }
+    Write-Output "Built $modDll"
+}
+else {
+    Write-Output 'GTA adapter compilation requires -ShvdnReference.'
+}

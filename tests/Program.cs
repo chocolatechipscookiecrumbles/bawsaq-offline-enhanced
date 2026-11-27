@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using BawsaqOffline;
+
+internal static class Program
+{
+    private static readonly DateTime Midnight = new DateTime(2026, 1, 2);
+    private static readonly int Bet = Companies.IndexOf("BET");
+    private static readonly int Fruit = Companies.IndexOf("FRT");
+    private static readonly int Facade = Companies.IndexOf("FAC");
+    private static readonly int Vapid = Companies.IndexOf("VAP");
+
+    private static int Main()
+    {
+        Action[] tests =
+        {
+            CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
+            SleepAndCatchUpLimit, MissionMovements, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
+            InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety
+        };
+        int failures = 0;
+        foreach (Action test in tests)
+        {
+            try
+            {
+                test();
+                Console.WriteLine("PASS " + test.Method.Name);
+            }
+            catch (Exception error)
+            {
+                failures++;
+                Console.Error.WriteLine("FAIL " + test.Method.Name + ": " + error);
+            }
+        }
+        Console.WriteLine((tests.Length - failures) + "/" + tests.Length + " tests passed.");
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static void CompanyRoster()
+    {
+        const string expected = "AMU BDG BET BF BIN BLE BRU BTR CNT CRE DGP EYE FAC FRT GOT HAL HVY LSC LST LTD " +
+            "MAI PIS PMP PON RON SHK SHR SHT SPU SUB TNK UMA VAP VOM WAP WIW WIZ WZL ZIT";
+        Equal(expected, string.Join(" ", Companies.All.Select(company => company.Ticker)));
+        Equal(39, Companies.All.Count);
+        Equal(-1, Companies.IndexOf("BEN"));
+    }
+
+    private static void PriceBoundsAndReversion()
+    {
+        var high = MarketState.Create();
+        var low = MarketState.Create();
+        for (int company = 0; company < Companies.All.Count; company++)
+        {
+            high.Offsets[company] = MarketRules.BaseBandBasisPoints;
+            low.Offsets[company] = -MarketRules.BaseBandBasisPoints;
+        }
+        Market.Observe(high, Midnight);
+        Market.Observe(low, Midnight);
+
+        for (int step = 1; step <= 2000; step++)
+        {
+            DateTime time = Midnight.AddMinutes(step * MarketRules.MinutesPerStep);
+            Market.Observe(high, time);
+            Market.Observe(low, time);
+            for (int company = 0; company < Companies.All.Count; company++)
+            {
+                int anchor = Companies.All[company].OpeningCents;
+                int price = Market.BasePrice(high, company);
+                True(price >= (int)Math.Round(anchor * .85) && price <= (int)Math.Round(anchor * 1.15),
+                    "Base price left its hard band.");
+            }
+        }
+        Equal(high.RandomState, low.RandomState);
+        for (int company = 0; company < Companies.All.Count; company++)
+            True(Math.Abs(high.Offsets[company] - low.Offsets[company]) <= 10, "Prices did not revert.");
+        Equal(MarketRules.HistoryLimit, high.History.Count);
+    }
+
+    private static void TradingAndBalanceLimits()
+    {
+        var state = MarketState.Create();
+        int price = Market.Price(state, Bet);
+        Equal(null, Market.Trade(state, Protagonist.Michael, Bet, 2, true));
+        Equal(MarketRules.StartingCashCents - 2 * price, state.Accounts[0].Cash);
+        Equal(MarketRules.StartingCashCents, state.Accounts[1].Cash);
+        Equal(2, state.Accounts[0].Shares[Bet]);
+        Equal(price, Market.Price(state, Bet));
+        Equal(null, Market.Trade(state, Protagonist.Michael, Bet, 1, false));
+        Equal(MarketRules.StartingCashCents - price, state.Accounts[0].Cash);
+        Equal(1, state.Accounts[0].Shares[Bet]);
+        True(Market.Trade(state, Protagonist.Michael, Bet, 2, false) != null, "Allowed an uncovered sale.");
+        True(Market.Trade(state, Protagonist.Michael, Bet, 1000000, true) != null, "Allowed insufficient funds.");
+        True(Market.Trade(state, Protagonist.Michael, Bet, -1, true) != null, "Allowed a negative buy.");
+        True(Market.Trade(state, Protagonist.Michael, -1, 1, true) != null, "Allowed an unknown ticker.");
+        True(Market.Trade(state, (Protagonist)3, Bet, 1, true) != null, "Allowed an invalid protagonist.");
+        Equal(price, Market.Price(state, Bet));
+
+        state.Accounts[0].Cash = MarketRules.MaxCashCents;
+        True(Market.Trade(state, Protagonist.Michael, Bet, 1, false) != null, "Allowed balance overflow.");
+        Equal(1, state.Accounts[0].Shares[Bet]);
+    }
+
+    private static void CloseScheduleAndClockRewind()
+    {
+        var state = MarketState.Create();
+        Market.Observe(state, Midnight.AddMinutes(-10));
+        Market.Observe(state, Midnight.AddHours(17));
+        Equal(new[] { Midnight, Midnight.AddHours(8), Midnight.AddHours(16) },
+            state.History.Select(close => close.GameTime).ToArray());
+        long sequence = state.Sequence;
+        True(!Market.Observe(state, Midnight.AddHours(17).AddMinutes(29)), "Duplicate clock slot advanced.");
+        Market.Observe(state, Midnight.AddHours(7));
+        Equal(sequence, state.Sequence);
+        Equal(3, state.History.Count);
+        Market.Observe(state, Midnight.AddHours(8));
+        Equal(sequence + 2, state.Sequence);
+        Equal(4, state.History.Count);
+        Equal(Midnight.AddHours(8), state.History.Last().GameTime);
+        state.Validate();
+    }
+
+    private static void SleepAndCatchUpLimit()
+    {
+        var jump = MarketState.Create();
+        var incremental = MarketState.Create();
+        Market.Observe(jump, Midnight);
+        Market.Observe(incremental, Midnight);
+        Market.Observe(jump, Midnight.AddHours(12));
+        for (int step = 1; step <= 24; step++)
+            Market.Observe(incremental, Midnight.AddMinutes(step * 30));
+
+        Equal(incremental.Offsets, jump.Offsets);
+        Equal(24L, jump.Sequence);
+        Equal(Midnight.AddHours(8), jump.History.Single().GameTime);
+        Market.Observe(jump, Midnight.AddYears(10));
+        Equal(24L + MarketRules.MaxCatchUpSteps, jump.Sequence);
+        Equal(Midnight.AddYears(10), jump.History.Last().GameTime);
+    }
+
+    private static void MissionMovements()
+    {
+        InDirectory(path =>
+        {
+            using (var market = MarketSession.Open(path))
+            {
+                True(!market.RecordStoryEvent(StoryEvent.Hotel), "Recorded a mission before the clock started.");
+                market.Observe(Midnight);
+                True(market.RecordStoryEvent(StoryEvent.Hotel), "Missed Hotel.");
+                True(market.RecordStoryEvent(StoryEvent.Vice), "Missed Vice.");
+                True(market.RecordStoryEvent(StoryEvent.Bus), "Missed Bus.");
+                True(!market.RecordStoryEvent(StoryEvent.Bus), "Replayed a mission.");
+                Equal((market.BasePrice(Vapid) + 1) / 2, market.Price(Vapid));
+                market.Observe(Midnight.AddHours(8));
+                True(market.Price(Fruit) > market.BasePrice(Fruit), "Fruit failed to rise.");
+                True(market.Price(Facade) < market.BasePrice(Facade), "Facade failed to fall.");
+                True(market.Price(Vapid) > market.BasePrice(Vapid) / 2, "Vapid failed to start recovering.");
+                Equal(market.Price(Fruit), market.History.Single().Price(Fruit));
+                market.Observe(Midnight.AddHours(16));
+                Equal((market.BasePrice(Bet) * 3 + 1) / 2, market.Price(Bet));
+                market.Observe(Midnight.AddDays(5));
+                foreach (int company in new[] { Bet, Fruit, Facade, Vapid })
+                    Equal(market.BasePrice(company), market.Price(company));
+            }
+        });
+    }
+
+    private static void SnapshotRoundTrip()
+    {
+        InDirectory(path =>
+        {
+            int price;
+            long balance;
+            int latestClose;
+            using (var market = MarketSession.Open(path))
+            {
+                market.Observe(Midnight);
+                market.Observe(Midnight.AddHours(8));
+                Equal(null, market.Trade(Protagonist.Franklin, Bet, 3, true));
+                True(market.RecordStoryEvent(StoryEvent.Hotel), "Missed the event.");
+                price = market.Price(Bet);
+                balance = market.Cash(Protagonist.Franklin);
+                latestClose = market.History.Single().Price(Bet);
+            }
+
+            using (var market = MarketSession.Open(path))
+            {
+                Equal(price, market.Price(Bet));
+                Equal(balance, market.Cash(Protagonist.Franklin));
+                Equal(3, market.Shares(Protagonist.Franklin, Bet));
+                Equal(3L * price, market.PositionValue(Protagonist.Franklin));
+                Equal(latestClose, market.History.Single().Price(Bet));
+                True(!market.RecordStoryEvent(StoryEvent.Hotel), "Duplicate event after restart.");
+                market.Observe(Midnight.AddHours(-1));
+                market.Observe(Midnight);
+                Equal(2, market.History.Count);
+                Equal(null, market.Trade(Protagonist.Franklin, Bet, 1, false));
+            }
+            True(File.Exists(Path.Combine(path, "market.json.bak")), "Previous snapshot missing.");
+        });
+    }
+
+    private static void FailedSaveKeepsTradeUncommitted()
+    {
+        InDirectory(path =>
+        {
+            using (var market = MarketSession.Open(path))
+            {
+                market.Observe(Midnight);
+                string staging = Path.Combine(path, "market.json.tmp");
+                Directory.CreateDirectory(staging);
+                try
+                {
+                    Throws<UnauthorizedAccessException>(() => market.Trade(Protagonist.Trevor, Bet, 1, true));
+                    Equal(MarketRules.StartingCashCents, market.Cash(Protagonist.Trevor));
+                    Equal(0, market.Shares(Protagonist.Trevor, Bet));
+                }
+                finally
+                {
+                    Directory.Delete(staging);
+                }
+            }
+
+            using (var market = MarketSession.Open(path))
+                Equal(0, market.Shares(Protagonist.Trevor, Bet));
+        });
+    }
+
+    private static void InvalidSnapshotAndConcurrentOpen()
+    {
+        InDirectory(path =>
+        {
+            using (var market = MarketSession.Open(path))
+                Throws<IOException>(() => MarketSession.Open(path));
+
+            string file = Path.Combine(path, "market.json");
+            File.WriteAllText(file, "{ broken json");
+            Throws<SerializationException>(() => MarketSession.Open(path));
+            Equal("{ broken json", File.ReadAllText(file));
+            File.Delete(file);
+            using (var market = MarketSession.Open(path))
+                Equal(MarketRules.StartingCashCents, market.Cash(Protagonist.Trevor));
+        });
+    }
+
+    private static void BuildAndSessionSafety()
+    {
+        Version tested = StoryModeGate.TestBuild;
+        True(StoryModeGate.AllowsBuild("GTA5_Enhanced.exe", tested, true), "Expected development target.");
+        True(!StoryModeGate.AllowsBuild("GTA5_Enhanced.exe", tested, false), "Test target must be opt-in.");
+        True(!StoryModeGate.AllowsBuild("GTA5.exe", tested, true), "Allowed Legacy.");
+        True(!StoryModeGate.AllowsBuild("GTA5_Enhanced.exe", new Version(1, 0, 1158, 13), true),
+            "Allowed an unsupported build.");
+
+        for (int signals = 0; signals < 32; signals++)
+        {
+            bool actual = StoryModeGate.AllowsSession((signals & 1) != 0, (signals & 2) != 0,
+                (signals & 4) != 0, (signals & 8) != 0, (signals & 16) != 0);
+            Equal(signals == 3, actual);
+        }
+    }
+
+    private static void InDirectory(Action<string> test)
+    {
+        string path = Path.Combine(Path.GetTempPath(), "BawsaqOffline.Tests." + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        try
+        {
+            test(path);
+        }
+        finally
+        {
+            foreach (string file in Directory.GetFiles(path))
+                File.Delete(file);
+            Directory.Delete(path);
+        }
+    }
+
+    private static void Throws<T>(Action action) where T : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (T)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Expected " + typeof(T).Name);
+    }
+
+    private static void Equal<T>(T expected, T actual)
+    {
+        if (expected is Array && actual is Array)
+        {
+            if (((Array)(object)expected).Cast<object>().SequenceEqual(((Array)(object)actual).Cast<object>()))
+                return;
+        }
+        else if (EqualityComparer<T>.Default.Equals(expected, actual))
+        {
+            return;
+        }
+        throw new InvalidOperationException("Expected " + expected + ", got " + actual);
+    }
+
+    private static void True(bool result, string message)
+    {
+        if (!result)
+            throw new InvalidOperationException(message);
+    }
+}
