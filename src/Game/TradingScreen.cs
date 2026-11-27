@@ -30,6 +30,14 @@ namespace BawsaqOffline
 
         public bool Visible { get; private set; }
 
+        public void Toggle()
+        {
+            if (Visible)
+                Close();
+            else
+                Visible = true;
+        }
+
         public void Close()
         {
             Visible = false;
@@ -44,10 +52,7 @@ namespace BawsaqOffline
             Keys key = args.KeyCode;
             if (key == Keys.F10)
             {
-                if (Visible)
-                    Close();
-                else
-                    Visible = true;
+                Toggle();
                 return;
             }
             if (key == Keys.Escape)
@@ -139,13 +144,15 @@ namespace BawsaqOffline
             }
         }
 
-        public void Draw(MarketSession market, Protagonist player)
+        public void Draw(MarketSession market, Protagonist player, int? storyCash)
         {
             Box(.14f, .11f, .72f, .78f, Color.FromArgb(239, 13, 26, 25));
             Box(.14f, .11f, .72f, .005f, Accent);
             Text("BAWSAQ Offline", .17f, .14f, .66f, Ink);
             Text(player + "   /   Trading balance " + Money(market.Cash(player)) + "   /   Holdings " +
                 Money(market.PositionValue(player)), .17f, .21f, .34f, Muted);
+            Text("Story cash " + (storyCash.HasValue ? Money((long)storyCash.Value * 100) : "Unavailable"),
+                .62f, .21f, .34f, Muted);
 
             if (eventMenu)
                 DrawEvents(market);

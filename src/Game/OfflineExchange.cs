@@ -17,6 +17,7 @@ namespace BawsaqOffline
         private string dataDirectory;
         private string diagnosticPath;
         private readonly TradingScreen screen = new TradingScreen();
+        private readonly StoryEventDetector storyEvents = new StoryEventDetector();
         private MarketSession market;
         private bool initialized;
         private bool enabled;
@@ -26,6 +27,9 @@ namespace BawsaqOffline
         private Protagonist player;
         private string lastStatus;
         private int diagnosticLines;
+        private int lastSignalTime = -250;
+        private int? storyCash;
+        private bool browserOpen;
 
         public OfflineExchange()
         {
@@ -82,14 +86,14 @@ namespace BawsaqOffline
                 if (screen.Visible)
                 {
                     Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, 0);
-                    screen.Draw(market, player);
+                    screen.Draw(market, player, storyCash);
                 }
             });
         }
 
         private void OnKeyDown(object sender, KeyEventArgs args)
         {
-            if (!screen.Visible && args.KeyCode != Keys.F10)
+            if (!screen.Visible && args.KeyCode != Keys.F10 && args.KeyCode != Keys.F9)
                 return;
 
             Run(() =>
@@ -97,7 +101,11 @@ namespace BawsaqOffline
                 bool ready = PrepareMarket();
                 if (args.KeyCode == Keys.F10)
                     Diagnostic(ready ? "F10 received in Story Mode." : "F10 received while the market was inactive.");
-                if (ready)
+                if (!ready)
+                    return;
+                if (args.KeyCode == Keys.F9 && StorySignals.BrowserOpen())
+                    screen.Toggle();
+                else
                     screen.HandleKey(args, market, player);
             });
         }
@@ -122,10 +130,15 @@ namespace BawsaqOffline
             if (market == null)
                 market = MarketSession.Open(dataDirectory);
             else if (current != player)
+            {
                 screen.Close();
+                storyEvents.Reset();
+                lastSignalTime = -250;
+            }
 
             player = current;
             market.Observe(clock);
+            ObserveStorySignals(clock);
             Status("Market ready in Story Mode.");
             if (!showedReady && LocalTestBuild)
             {
@@ -133,6 +146,35 @@ namespace BawsaqOffline
                 showedReady = true;
             }
             return true;
+        }
+
+        private void ObserveStorySignals(DateTime clock)
+        {
+            int time = Game.GameTime;
+            if (time >= lastSignalTime && (long)time - lastSignalTime < 250)
+                return;
+            lastSignalTime = time;
+            storyCash = StorySignals.ReadCash(player);
+
+            bool usingBrowser = StorySignals.BrowserOpen();
+            if (!screen.Visible && usingBrowser && !browserOpen)
+                GTA.UI.Screen.ShowSubtitle("Press F9 to open BAWSAQ Offline.", 4000);
+            browserOpen = usingBrowser;
+
+            StoryEvent? running;
+            if (!StorySignals.TryReadMarketMission(out running))
+            {
+                storyEvents.Reset();
+                return;
+            }
+
+            StoryEvent? completed = storyEvents.Observe(running, StorySignals.CompletedMissionCount(),
+                Function.Call<bool>(Hash.IS_MISSION_COMPLETE_PLAYING), time, clock);
+            if (completed.HasValue && market.RecordStoryEvent(completed.Value))
+            {
+                Diagnostic("Recorded Story Mode stock event: " + completed.Value + ".");
+                GTA.UI.Screen.ShowSubtitle("BAWSAQ Offline recorded a Story Mode stock event.", 3500);
+            }
         }
 
         private static bool TryReadStoryPlayer(out Protagonist player, out string reason)
@@ -245,6 +287,10 @@ namespace BawsaqOffline
         private void Suspend()
         {
             screen.Close();
+            storyEvents.Reset();
+            lastSignalTime = -250;
+            storyCash = null;
+            browserOpen = false;
             if (market == null)
                 return;
             market.Dispose();

@@ -18,7 +18,7 @@ internal static class Program
         Action[] tests =
         {
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
-            SleepAndCatchUpLimit, MissionMovements, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
+            SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety
         };
         int failures = 0;
@@ -200,6 +200,39 @@ internal static class Program
             }
             True(File.Exists(Path.Combine(path, "market.json.bak")), "Previous snapshot missing.");
         });
+    }
+
+    private static void StoryMissionDetection()
+    {
+        foreach (StoryEvent mission in new[] { StoryEvent.Hotel, StoryEvent.Vice, StoryEvent.Bus })
+        {
+            var detector = new StoryEventDetector();
+            Equal(null, detector.Observe(mission, 10, false, 1000, Midnight));
+            Equal(null, detector.Observe(mission, 10, true, 2000, Midnight));
+            Equal((StoryEvent?)mission, detector.Observe(null, 11, false, 3500, Midnight));
+            Equal(null, detector.Observe(null, 11, false, 4000, Midnight));
+        }
+
+        var replay = new StoryEventDetector();
+        replay.Observe(StoryEvent.Hotel, 10, false, 1000, Midnight);
+        replay.Observe(StoryEvent.Hotel, 10, true, 2000, Midnight);
+        Equal(null, replay.Observe(null, 10, false, 3000, Midnight));
+        Equal(null, replay.Observe(null, 11, false, 13000, Midnight));
+
+        var failed = new StoryEventDetector();
+        failed.Observe(StoryEvent.Bus, 10, false, 1000, Midnight);
+        Equal(null, failed.Observe(null, 11, false, 2000, Midnight));
+
+        var resuming = new StoryEventDetector();
+        resuming.Observe(StoryEvent.Vice, 10, false, 1000, Midnight);
+        resuming.Observe(StoryEvent.Vice, 10, true, 2000, Midnight);
+        Equal(null, resuming.Observe(null, 11, false, 2500, Midnight.AddHours(-1)));
+        Equal(null, resuming.Observe(null, 12, true, 3000, Midnight));
+
+        var skippedProgress = new StoryEventDetector();
+        skippedProgress.Observe(StoryEvent.Bus, 10, false, 1000, Midnight);
+        Equal(null, skippedProgress.Observe(StoryEvent.Bus, 12, true, 2000, Midnight));
+        Equal(null, skippedProgress.Observe(null, null, false, 2500, Midnight));
     }
 
     private static void FailedSaveKeepsTradeUncommitted()
