@@ -26,9 +26,18 @@ This runs the standalone tests and builds `build\BawsaqOffline.NativeQuotes.dll`
 
 Quotes and chart samples also accept the exact build's community stat hashes. The controller uses `SM_PRICE_BFA` for BF, `SM_PRICE_MOL` for Betta, and `SM_PRICE_PKW` for Suburban. [Enhanced community stat names](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/stock_controller.c#L5566-L5722)
 
-The public decompilation for Enhanced `1.0.1013.20` contains the BAWSAQ pages and stock controller. The controller reads community prices and chart samples before applying the game's own price calculation. The provider library has no game dependency and cannot open the phone page on its own. A Story Mode adapter that passes these quotes and samples into the original pages through an offline route is still unverified. [Exact-build phone script](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c) · [Exact-build stock controller](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/stock_controller.c)
+### Adapter diagnosis
 
-The first in-game milestone is the original BAWSAQ stock detail page showing a quote and accumulated chart closes using only local data. After that, check a one-share buy and sell against character cash on a backed-up Story Mode save, verify holdings after a reload and restart, compare a Lester mission's price movement, and verify the adapter remains inactive on unsupported builds and in Online or transitional states.
+Enhanced `1.0.1013.20` has separate BAWSAQ and LCN stock-detail pages in the original browser. BAWSAQ's chart calls community history. LCN's chart reads the local stock history ring. The BAWSAQ detail page can include the current displayed price in its chart and average. The controller uses the five historical samples for its average. An adapter should supply base prices and history entries so each game script can calculate its own display values. [Exact-build phone stock detail](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L554900-L555051) · [Exact-build stock controller](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/stock_controller.c#L235-L315)
+
+The installed Script Hook V is `3725.0.1013.20` and the installed ScriptHookVDotNet v3 API assembly reports `3.9.0`. The public Enhanced native catalog has website and page ID readers and community stock history reads. A registration interface for offline BAWSAQ or a local price provider could not be verified. This is the open dependency for a native adapter. [Enhanced native catalog](https://github.com/alloc8or/gta5-nativedb-data/blob/master/natives_gen9.json)
+
+### Draft implementation plan
+
+1. Verify a local Story Mode route for the original BAWSAQ pages on `1.0.1013.20` that leaves Rockstar sign-in and service authorization intact. Use the native website and page IDs to confirm which original pages are running. Keep the Legacy source pinned as an architectural reference.
+2. Once a route is verified, wire one company to the existing quote provider and its five history samples. Confirm the original stock detail page shows the expected quote and plots distinct samples in the expected order. Extend the same path to all 39 verified stat IDs.
+3. Gate the adapter on the exact build and a loaded single-player session before opening the feed or changing any game state. Close the feed and release any game-side registrations on shutdown or state changes. Build locally and stage the adapter in the project build folder for a controlled test.
+4. On a backed-up Story Mode save, buy one share with native cash, confirm the holding survives save reload and a full restart, then sell it and check the cash credit. Check one Lester mission's price movement, verify that LCN still behaves normally, and exercise unsupported build and session states in standalone tests.
 
 ## F10 adapter development test target
 
