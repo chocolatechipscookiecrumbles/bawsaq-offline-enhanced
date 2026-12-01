@@ -20,7 +20,7 @@ internal static class Program
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
-            NativeMarketCatchUp, NativeQuoteSnapshotFailure
+            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview
         };
         int failures = 0;
         foreach (Action test in tests)
@@ -476,6 +476,36 @@ internal static class Program
             File.WriteAllText(snapshot, "{ broken json");
             Throws<SerializationException>(() => NativeQuoteFeed.Open(path));
             Equal("{ broken json", File.ReadAllText(snapshot));
+        });
+    }
+
+    private static void NativePhonePreview()
+    {
+        True(PhoneQuoteFrame.ShouldShow(true, true, 4), "BAWSAQ route did not enable preview.");
+        True(!PhoneQuoteFrame.ShouldShow(true, true, 7), "LCN route enabled preview.");
+        True(!PhoneQuoteFrame.ShouldShow(true, true, 0), "Unknown route enabled preview.");
+        True(!PhoneQuoteFrame.ShouldShow(false, true, 4), "A blocked session enabled preview.");
+        True(!PhoneQuoteFrame.ShouldShow(true, false, 4), "A closed browser enabled preview.");
+
+        InDirectory(path =>
+        {
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                var opening = PhoneQuoteFrame.Read(feed);
+                Equal(78148, opening.Cents);
+                Equal(5, opening.Samples.Length);
+                feed.Observe(Midnight);
+                feed.Observe(Midnight.AddHours(24));
+                var updated = PhoneQuoteFrame.Read(feed);
+                True(updated.Cents != opening.Cents, "The preview continued showing the opening quote.");
+                for (int age = 0; age < 3; age++)
+                {
+                    DateTime time;
+                    int cents;
+                    True(feed.TryGetClose("AMU", age, out time, out cents), "Preview test missed a closing sample.");
+                    Near(cents / 100f, updated.Samples[updated.Samples.Length - 1 - age]);
+                }
+            }
         });
     }
 

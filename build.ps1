@@ -1,6 +1,7 @@
 param(
     [string] $ShvdnReference,
-    [switch] $EnableLocalTest
+    [switch] $EnableLocalTest,
+    [switch] $BuildPhonePreview
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,7 +23,9 @@ $nativeSources = @('NativeQuoteFeed.cs', 'NativeQuoteMarket.cs', 'EnhancedStockS
 $commonFlags = @('/nologo', '/optimize+', '/warnaserror+', '/reference:System.Runtime.Serialization.dll', '/reference:System.Xml.dll')
 $testExe = Join-Path $outputDirectory 'BawsaqOffline.Tests.exe'
 $testSource = Join-Path $PSScriptRoot 'tests\Program.cs'
-& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources @nativeSources $testSource
+$previewRoot = Join-Path $sourceRoot 'Game\PhonePreview'
+$previewFrame = Join-Path $previewRoot 'PhoneQuoteFrame.cs'
+& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources @nativeSources $previewFrame $testSource
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 
 & $testExe
@@ -38,7 +41,25 @@ $quoteDll = Join-Path $outputDirectory 'BawsaqOffline.NativeQuotes.dll'
 if ($LASTEXITCODE -ne 0) { throw 'Native quote provider build failed.' }
 Write-Output "Built $quoteDll"
 
-if ($ShvdnReference) {
+if ($BuildPhonePreview) {
+    if (!$ShvdnReference) { throw 'The phone preview requires -ShvdnReference.' }
+    $reference = (Get-Item -LiteralPath $ShvdnReference).FullName
+    $previewDirectory = Join-Path $outputDirectory 'phone-preview'
+    New-Item -Path $previewDirectory -ItemType Directory -Force | Out-Null
+    $previewSources = @(
+        (Join-Path $sourceRoot 'Configuration\StoryModeGate.cs')
+        (Join-Path $sourceRoot 'Game\StoryRuntime.cs')
+        (Join-Path $previewRoot 'PhoneQuotePreview.cs')
+        $previewFrame
+    )
+    $previewDll = Join-Path $previewDirectory 'BawsaqOffline.PhonePreview.dll'
+    & $compiler @commonFlags /define:TRACE /target:library "/out:$previewDll" "/reference:$reference" /reference:System.Drawing.dll @quoteSources @previewSources
+    if ($LASTEXITCODE -ne 0) { throw 'Phone preview build failed.' }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'config.phone-preview.ini.example') `
+        -Destination (Join-Path $previewDirectory 'BawsaqOffline.PhonePreview.ini')
+    Write-Output "Built $previewDll"
+}
+elseif ($ShvdnReference) {
     $reference = (Get-Item -LiteralPath $ShvdnReference).FullName
     $gameSources = Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'Game') -File -Filter '*.cs' |
         Select-Object -ExpandProperty FullName

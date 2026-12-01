@@ -5,7 +5,6 @@ namespace BawsaqOffline
 {
     internal static class StorySignals
     {
-        private static readonly uint BrowserScript = StringHash.AtStringHash("appinternet", 0);
         private static readonly uint MissionCount = StringHash.AtStringHash("NUM_MISSIONS_COMPLETED", 0);
         private static readonly uint[] CashStats =
         {
@@ -22,7 +21,7 @@ namespace BawsaqOffline
 
         public static bool BrowserOpen()
         {
-            return Threads(BrowserScript) > 0;
+            return StoryRuntime.BrowserOpen();
         }
 
         public static int? ReadCash(Protagonist player)

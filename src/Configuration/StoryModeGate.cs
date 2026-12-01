@@ -3,6 +3,8 @@ using System.IO;
 
 namespace BawsaqOffline
 {
+    public enum Protagonist { Michael, Franklin, Trevor }
+
     internal static class StoryModeGate
     {
         // This executable version is the development target. Release support requires a smoke test.

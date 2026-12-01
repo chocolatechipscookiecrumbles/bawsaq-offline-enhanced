@@ -5,7 +5,6 @@ using System.Runtime.Serialization;
 
 namespace BawsaqOffline
 {
-    public enum Protagonist { Michael, Franklin, Trevor }
     public enum StoryEvent { Hotel, Vice, Bus }
 
     [DataContract]
