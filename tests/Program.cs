@@ -22,7 +22,7 @@ internal static class Program
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
             NativeMarketCatchUp, NativeQuoteSaveReload, NativeLegacyQuoteHistory, NativeQuoteSnapshotFailure,
-            NativePhonePreview, NativeStoryStockReads, NativeStoryEventQuotes,
+            NativePhonePreview, NativePhoneLink, NativeStoryStockReads, NativeStoryEventQuotes,
             NativeStoryStockOrders, NativeStoryStockRollback, ShareQuantityHoldAndLimits
         };
         int failures = 0;
@@ -580,11 +580,6 @@ internal static class Program
 
     private static void NativePhonePreview()
     {
-        True(PhoneQuoteFrame.ShouldShow(true, true, 4), "BAWSAQ route did not enable preview.");
-        True(!PhoneQuoteFrame.ShouldShow(true, true, 7), "LCN route enabled preview.");
-        True(!PhoneQuoteFrame.ShouldShow(true, true, 0), "Unknown route enabled preview.");
-        True(!PhoneQuoteFrame.ShouldShow(false, true, 4), "A blocked session enabled preview.");
-        True(!PhoneQuoteFrame.ShouldShow(true, false, 4), "A closed browser enabled preview.");
         Equal(38, PhoneQuoteFrame.StepCompany(0, -1));
         Equal(0, PhoneQuoteFrame.StepCompany(38, 1));
         Equal(4, PhoneQuoteFrame.StepCompany(38, 5));
@@ -638,6 +633,44 @@ internal static class Program
                 True(fullHistory.Samples.Distinct().Count() > 1, "Five recorded closes did not replace the baseline.");
             }
         });
+    }
+
+    private static void NativePhoneLink()
+    {
+        True(BawsaqLinkHandoff.IsMaintenancePage(4, 15), "BAWSAQ maintenance did not match.");
+        True(!BawsaqLinkHandoff.IsMaintenancePage(4, 1), "A regular BAWSAQ page matched.");
+        True(!BawsaqLinkHandoff.IsMaintenancePage(7, 15), "An LCN page matched.");
+        True(!BawsaqLinkHandoff.IsMaintenancePage(0, 15), "An unknown website matched.");
+
+        var link = new BawsaqLinkHandoff();
+        True(!link.BrowserClosed(), "Opened the local market with no BAWSAQ visit.");
+        True(!link.ObservePage(true, true, 1000), "Tried closing a page that just appeared.");
+        True(!link.ObservePage(true, true, 1119), "Tried closing an unsettled page.");
+        True(link.ObservePage(true, true, 1120), "A settled maintenance page skipped automatic close.");
+        link.MarkCloseRequested(1120);
+        True(!link.ObservePage(true, true, 1121), "The same visit requested a second close.");
+        True(!link.ObservePage(false, false, 1130), "A transition to a blank page requested a close.");
+        True(link.BrowserClosed(), "Native browser cleanup dropped the pending handoff.");
+        True(!link.BrowserClosed(), "Opened the local market twice for the same visit.");
+
+        True(!link.ObservePage(true, false, 2000), "Disabled automatic close made a request.");
+        True(!link.ObservePage(true, false, 2200), "Disabled automatic close made a delayed request.");
+        True(link.BrowserClosed(), "Disabling automatic close broke the manual shortcut.");
+
+        link.ObservePage(true, true, 3000);
+        link.ObservePage(false, false, 3100);
+        True(!link.BrowserClosed(), "Navigating away opened the offline market.");
+
+        link.ObservePage(true, true, 4000);
+        True(link.ObservePage(true, true, 4120), "Could not rearm after leaving maintenance.");
+        link.MarkCloseRequested(4120);
+        True(!link.ExpireCloseRequest(5619), "Close request expired too early.");
+        True(link.ExpireCloseRequest(5620), "Close request did not expire.");
+        True(!link.ObservePage(true, true, 5621), "An expired close request retried itself.");
+        True(link.BrowserClosed(), "A timed-out request broke the manual shortcut.");
+        link.ObservePage(true, false, 6000);
+        link.Reset();
+        True(!link.BrowserClosed(), "A session reset left a pending handoff.");
     }
 
     private static void NativeStoryStockReads()

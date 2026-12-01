@@ -7,6 +7,8 @@ namespace BawsaqOffline
     internal static class StoryRuntime
     {
         private static readonly uint BrowserScript = StringHash.AtStringHash("appinternet", 0);
+        // Enhanced 1.0.1013.20 appinternet uses this Story Mode flag to enter its normal exit path.
+        private const int StoryBrowserCloseRequest = 77360;
         private static readonly uint[] CashStats =
         {
             StringHash.AtStringHash("SP0_TOTAL_CASH", 0),
@@ -64,6 +66,23 @@ namespace BawsaqOffline
         public static bool BrowserOpen()
         {
             return Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, BrowserScript) > 0;
+        }
+
+        internal static bool SetStoryBrowserCloseRequest(bool request)
+        {
+            try
+            {
+                var flag = GlobalVariable.Get(StoryBrowserCloseRequest);
+                int requested = request ? 1 : 0;
+                if (flag.Read<int>() != 1 - requested)
+                    return false;
+                flag.Write<int>(requested);
+                return flag.Read<int>() == requested;
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return false;
+            }
         }
 
         public static bool TryReadStoryPlayer(out Protagonist player, out string reason)

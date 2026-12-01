@@ -4,9 +4,6 @@ namespace BawsaqOffline
 {
     internal sealed class PhoneQuoteFrame
     {
-        // Enhanced 1.0.1013.20 appinternet dispatches HUD website 4 to BAWSAQ and 7 to LCN.
-        private const int BawsaqWebsite = 4;
-
         internal readonly Company Company;
         internal readonly int? StoryCash;
         internal readonly EnhancedStockState NativeState;
@@ -43,11 +40,6 @@ namespace BawsaqOffline
             }
             // The browser includes the current quote with the five history samples.
             Average = total / (samples.Length + 1);
-        }
-
-        internal static bool ShouldShow(bool storyReady, bool browserOpen, int websiteId)
-        {
-            return storyReady && browserOpen && websiteId == BawsaqWebsite;
         }
 
         internal static int StepCompany(int index, int step)

@@ -1,6 +1,6 @@
 # BAWSAQ Offline for GTA V Enhanced
 
-An offline BAWSAQ market for GTA V Enhanced on PC in Story Mode. It uses the installed game's original stock-detail renderer, Story Mode cash and save-owned holdings. The original phone link can still show maintenance. Close it to open the local market. The project source is MIT licensed.
+An offline BAWSAQ market for GTA V Enhanced on PC in Story Mode. It uses the installed game's original stock-detail renderer, Story Mode cash and save-owned holdings. Select BAWSAQ in the in-game phone. If the site shows maintenance, the mod opens the local market. The project source is MIT licensed.
 
 ## Build and test
 
@@ -40,7 +40,7 @@ Build the local market against the installed Enhanced scripting assembly.
 .\build.ps1 -ShvdnReference '..\ScriptHookVDotNet3.dll' -BuildPhonePreview
 ```
 
-The build stages `BawsaqOffline.PhonePreview.dll` and its opt-in INI in `build\phone-preview\`. With GTA closed, deploy those two files to the configured `scripts` folder. In Story Mode, open the original BAWSAQ link from the phone and close the browser directly from that page. The local browser opens once the game's browser script exits. [Exact-build BAWSAQ and LCN dispatch](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L541090-L541128)
+The build stages `BawsaqOffline.PhonePreview.dll` and its opt-in INI in `build\phone-preview\`. With GTA closed, deploy those two files to the configured `scripts` folder. In Story Mode, open the original `www.bawsaq.com` link from the phone. With `EnablePhoneLinkHandoff=true`, only the BAWSAQ maintenance page triggers the handoff. The game's browser exits using its normal Story Mode close request, then the local stock page opens. If the handoff times out, close the browser from the maintenance page to open the same local market. Set `EnablePhoneLinkHandoff=false` to use manual close every time. [Exact-build browser source](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c)
 
 Use Left and Right to browse all 39 companies, Page Up and Page Down to skip five, and Backspace or Escape to close. The adapter loads Rockstar's original BAWSAQ stock-detail artwork in the installed browser movie and supplies local quotes, chart samples, and summary values from the quote provider. The My Cash header reads the active protagonist's Story Mode balance. The adapter releases the movie when the original browser reopens, Story Mode ends, or the player closes the local browser. `%LOCALAPPDATA%\BawsaqOffline\phone-preview\stock-page-render.txt` records the most recent renderer result. [Stock-detail presentation and chart calls](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L554456-L554629)
 
@@ -52,11 +52,9 @@ To verify the Hotel Assassination, load a separate save from before the mission.
 
 The local browser supports trading on Enhanced `1.0.1013.20` with `EnableLocalTrading=true`. Tap **Up/Down** to adjust by one share or hold the key to accelerate. **Shift** starts at ten and **Ctrl** at a hundred. The buy quantity stops at what the active protagonist can afford at the current price. Press **S** to switch to selling and cap the quantity at shares owned, or **B** to switch back to buying. After adjusting the quantity, press **B** or **S** again to preview the new total, then **Enter** to confirm. Press **P** to browse the active protagonist's BAWSAQ holdings or return to all 39 stocks.
 
-The order uses the local quote and updates the protagonist's actual Story Mode cash and the game's save-owned portfolio. The adapter rounds buys up and sales down, revalidates the quote, cash and shares at confirmation, and checks that the writes took effect. It operates outside the original browser and suspends during autosaves and session transitions. Save through GTA after trading. The quote history is stored locally and is shared across Story Mode saves. The original phone link still opens GTA's BAWSAQ page, which can report maintenance.
+The order uses the local quote and updates the protagonist's actual Story Mode cash and the game's save-owned portfolio. The adapter rounds buys up and sales down, revalidates the quote, cash and shares at confirmation, and checks that the writes took effect. It trades after the original browser closes and suspends during autosaves and session transitions. Save through GTA after trading. The quote history is stored locally and is shared across Story Mode saves.
 
-On Enhanced `1.0.1013.20`, in-game testing confirmed browsing, buys and sales, holding and cash persistence after restart, and the Hotel Assassination's BET boost. Standalone tests cover order rounding, balance and holdings updates, rollback, quote restoration across restarts, and the game-build and session gates.
-
-The recently added base-price restore needs a live check. Use a disposable or backed-up Story Mode slot. Note a quote after a manual save, advance at least one in-game half hour, then reload the same slot and compare at the same time of day. Choose a stock with no active Story effect for this check. Check LCN separately, then observe Fruit and Facade after Vice or Vapid after Bus during normal story progression.
+On Enhanced `1.0.1013.20`, in-game testing confirmed browsing, buys and sales, holding and cash persistence after restart, the Hotel Assassination's BET boost, and base-price restoration on save reload. Standalone tests cover those calculations and persistence paths, the game-build and session gates, and the phone handoff's routing, timeout, and manual fallback. The automatic handoff still needs an in-game check. Check LCN separately, then observe Fruit and Facade after Vice or Vapid after Bus during normal story progression.
 
 To run the local market with trading disabled, close GTA and set `EnableLocalTrading=false`. To remove the local market, close GTA and move its DLL and INI out of `scripts`.
 
