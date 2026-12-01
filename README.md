@@ -1,6 +1,6 @@
 # BAWSAQ Offline for GTA V Enhanced
 
-An offline BAWSAQ project for PC Story Mode. The current development target is a local data provider for GTA V Enhanced's own BAWSAQ website. The earlier standalone exchange remains available as an archived development path. The MIT license covers this project's source.
+An offline BAWSAQ market for GTA V Enhanced on PC in Story Mode. It uses the installed game's original stock-detail renderer, Story Mode cash and save-owned holdings. The original phone link can still show maintenance. Close it to open the local market. The project source is MIT licensed.
 
 ## Build and test
 
@@ -32,13 +32,6 @@ Enhanced `1.0.1013.20` has separate BAWSAQ and LCN stock-detail pages in the ori
 
 The installed Script Hook V is `3725.0.1013.20` and the installed ScriptHookVDotNet v3 API assembly reports `3.9.0`. The public Enhanced native catalog has website and page ID readers and community stock history reads. A registration interface for offline BAWSAQ or a local price provider could not be verified. This is the open dependency for a native adapter. [Enhanced native catalog](https://github.com/alloc8or/gta5-nativedb-data/blob/master/natives_gen9.json)
 
-### Draft implementation plan
-
-1. Verify a local Story Mode route for the original BAWSAQ pages on `1.0.1013.20` that leaves Rockstar sign-in and service authorization intact. Use the native website and page IDs to confirm which original pages are running. Keep the Legacy source pinned as an architectural reference.
-2. Once a route is verified, wire one company to the existing quote provider and its five history samples. Confirm the original stock detail page shows the expected quote and plots distinct samples in the expected order. Extend the same path to all 39 verified stat IDs.
-3. Gate the adapter on the exact build and a loaded single-player session before opening the feed or changing any game state. Close the feed and release any game-side registrations on shutdown or state changes. Build locally and stage the adapter in the project build folder for a controlled test.
-4. On a backed-up Story Mode save, buy one share with native cash, confirm the holding survives save reload and a full restart, then sell it and check the cash credit. Check one Lester mission's price movement, verify that LCN still behaves normally, and exercise unsupported build and session states in standalone tests.
-
 ### Local Story Mode market
 
 Build the local market against the installed Enhanced scripting assembly.
@@ -61,7 +54,9 @@ The local browser supports trading on Enhanced `1.0.1013.20` with `EnableLocalTr
 
 The order uses the local quote and updates the protagonist's actual Story Mode cash and the game's save-owned portfolio. The adapter rounds buys up and sales down, revalidates the quote, cash and shares at confirmation, and checks that the writes took effect. It operates outside the original browser and suspends during autosaves and session transitions. Save through GTA after trading. The quote history is stored locally and is shared across Story Mode saves. The original phone link still opens GTA's BAWSAQ page, which can report maintenance.
 
-For the first in-game test, use a backed-up or disposable Story Mode slot. Buy one share and check the My Cash and Owned fields against the confirmation. Save in GTA, restart, reopen the local market, and check the holding in the portfolio before selling it. Standalone tests cover order rounding, balance and holdings updates, and rollback. Save reload and restart behavior still require the in-game test.
+On Enhanced `1.0.1013.20`, in-game testing confirmed browsing, buys and sales, holding and cash persistence after restart, and the Hotel Assassination's BET boost. Standalone tests cover order rounding, balance and holdings updates, rollback, quote restoration across restarts, and the game-build and session gates.
+
+The recently added base-price restore needs a live check. Use a disposable or backed-up Story Mode slot. Note a quote after a manual save, advance at least one in-game half hour, then reload the same slot and compare at the same time of day. Choose a stock with no active Story effect for this check. Check LCN separately, then observe Fruit and Facade after Vice or Vapid after Bus during normal story progression.
 
 To run the local market with trading disabled, close GTA and set `EnableLocalTrading=false`. To remove the local market, close GTA and move its DLL and INI out of `scripts`.
 
@@ -77,7 +72,7 @@ For the opt-in development test, `BawsaqOffline.startup.log` beside the DLL reco
 
 For activation diagnostics, add `-EnableLocalTest` to the adapter build command. This puts a separate DLL in `build\local-test\` with activation opted in at compile time. The exact Enhanced build and Story Mode checks still apply. This build shows a one-time message when the exchange is ready. To disable it, remove its deployed DLL while the game is closed.
 
-## Using the trading screen
+### Using the archived trading screen
 
 - **F10** opens the exchange. **Esc** closes it.
 - **F9** opens the exchange while GTA's in-game internet browser is open, including from the phone. The exchange opens as a separate screen over the browser.
@@ -88,7 +83,7 @@ For activation diagnostics, add `-EnableLocalTest` to the adapter build command.
 
 The trading balance starts at $10,000 per protagonist and stays within the exchange. The screen also shows the active protagonist's actual Story Mode cash when the game stat is available. Balances and portfolios are shared across that protagonist's Story Mode saves. Cash-backed trades require a supported way to bind the mod's holdings to the loaded save so balances and shares recover together.
 
-## Simulation and saved data
+### Archived simulation and saved data
 
 - Opening quotes are synthetic. Each stock's base price is pulled toward its opening quote every 30 in-game minutes and stays within 15 percent of it.
 - Price history stores the most recent 90 closes across all companies. Closes occur at 00:00, 08:00, and 16:00. A backward clock change resets the observed clock and keeps the market state. A forward jump processes up to the most recent 30 in-game days. Repeated in-game dates can appear in history after a save reload.
