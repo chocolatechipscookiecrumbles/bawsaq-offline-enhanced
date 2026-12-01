@@ -129,9 +129,19 @@ namespace BawsaqOffline
 
         private bool Populate()
         {
-            float price = quote.Cents / 100f;
+            float price = PhoneQuoteFrame.MovieMoney(quote.Cents);
             if (!TextSlot(4, "Local quote - read only") || !TextSlot(5, "Ammu-Nation") ||
-                !NumberSlot(6, price) || !TextSlot(20, "AMU"))
+                !NumberSlot(6, price) || !TextSlot(7, "Recorded samples") ||
+                !NumberSlot(8, quote.RecordedSamples) || !MoneySlot(9, quote.Change) ||
+                !TextSlot(10, PhoneQuoteFrame.Ticker) || !TextSlot(11, "Local price history") ||
+                !TextSlot(17, "Read only") || !TextSlot(18, string.Empty) ||
+                !NumberSlot(22, (float)quote.ChangePercent) ||
+                !TextSlot(23, "High") || !MoneySlot(24, quote.High) ||
+                !TextSlot(25, "Low") || !MoneySlot(26, quote.Low) ||
+                !TextSlot(27, "Current price") || !NumberSlot(28, price) ||
+                !TextSlot(29, "Average price") || !MoneySlot(30, quote.Average) ||
+                !TextSlot(31, "Avg. change") || !MoneySlot(32, quote.Change) ||
+                !TextSlot(33, "Recorded samples") || !NumberSlot(34, quote.RecordedSamples))
                 return false;
 
             // The installed stock-detail container uses slot 37 for chart labels and slot 38 for prices.
@@ -171,6 +181,12 @@ namespace BawsaqOffline
             PushNumber(value);
             End();
             return true;
+        }
+
+        private bool MoneySlot(int index, double dollars)
+        {
+            int cents = (int)Math.Round(dollars * 100d, MidpointRounding.AwayFromZero);
+            return NumberSlot(index, PhoneQuoteFrame.MovieMoney(cents));
         }
 
         private bool BeginSlot(int index)

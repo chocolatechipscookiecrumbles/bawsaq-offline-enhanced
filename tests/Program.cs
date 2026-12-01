@@ -494,10 +494,24 @@ internal static class Program
                 var opening = PhoneQuoteFrame.Read(feed);
                 Equal(78148, opening.Cents);
                 Equal(5, opening.Samples.Length);
+                Equal(0, opening.RecordedSamples);
+                True(opening.High >= opening.Average && opening.Average >= opening.Low,
+                    "Native detail statistics are out of order.");
+                double expectedAverage = (opening.Samples.Sum(sample => (double)sample) + 781.48d) / 6d;
+                True(Math.Abs(opening.Average - expectedAverage) < .000001d, "The average must include the live quote.");
+                True(opening.Change < 0d && opening.ChangePercent < 0d, "The opening change should be negative.");
+                Equal(78148, (int)Math.Floor((double)PhoneQuoteFrame.MovieMoney(78148) * 100d));
+                Equal(-13, (int)Math.Floor((double)PhoneQuoteFrame.MovieMoney(-13) * 100d));
+                for (int company = 0; company < Companies.All.Count; company++)
+                {
+                    int highest = NativeQuoteMarket.ForCompany(company).MaximumCents;
+                    Equal(highest, (int)Math.Floor((double)PhoneQuoteFrame.MovieMoney(highest) * 100d));
+                }
                 feed.Observe(Midnight);
                 feed.Observe(Midnight.AddHours(24));
                 var updated = PhoneQuoteFrame.Read(feed);
                 True(updated.Cents != opening.Cents, "The preview continued showing the opening quote.");
+                Equal(3, updated.RecordedSamples);
                 for (int age = 0; age < 3; age++)
                 {
                     DateTime time;
