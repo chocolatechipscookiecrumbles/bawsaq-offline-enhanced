@@ -50,6 +50,7 @@ if ($BuildPhonePreview) {
         (Join-Path $sourceRoot 'Configuration\StoryModeGate.cs')
         (Join-Path $sourceRoot 'Game\StoryRuntime.cs')
         (Join-Path $previewRoot 'PhoneQuotePreview.cs')
+        (Join-Path $previewRoot 'NativeStockPage.cs')
         $previewFrame
     )
     $previewDll = Join-Path $previewDirectory 'BawsaqOffline.PhonePreview.dll'

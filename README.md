@@ -49,7 +49,9 @@ Build the proof of concept against the installed Enhanced scripting assembly.
 
 The build stages `BawsaqOffline.PhonePreview.dll` and its opt-in INI in `build\phone-preview\`. With the game closed, these are the two preview files that go in the configured `scripts` folder. Start Story Mode and open the original BAWSAQ link from the in-game phone. The preview reads the native website ID and draws an Ammu-Nation quote and five local chart samples beside the game page. It uses the game clock and saves its own preview state without requiring input. It hides when leaving BAWSAQ, pausing, switching characters, or changing session. [Exact-build BAWSAQ and LCN dispatch](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L541090-L541128)
 
-`%LOCALAPPDATA%\BawsaqOffline\phone-preview\stock-page-probe.txt` records whether the shipped stock-detail Scaleform can load as an independent resource. Loading it would verify the resource alone. The preview displays the quote without relying on the result. Native BAWSAQ trades and route integration remain separate milestones. To remove this preview, close GTA and move its DLL and INI out of `scripts`.
+The original stock-detail artwork returned no standalone handle in the first test. The next test loads it through a separate instance of the installed browser movie. Visit BAWSAQ in Story Mode, then close the browser directly from that page. The test starts after the native browser script exits, accepts only a BAWSAQ page, and supplies one local quote and chart. The test has no input handler and releases the movie after eight seconds or as soon as the native browser reopens. `%LOCALAPPDATA%\BawsaqOffline\phone-preview\stock-page-render.txt` records how far it got. [Stock-detail presentation and chart calls](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L554456-L554629)
+
+Native trading and the original browser route are still open milestones. To remove the preview, close GTA and move its DLL and INI out of `scripts`.
 
 ## F10 adapter development test target
 

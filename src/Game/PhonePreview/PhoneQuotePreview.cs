@@ -11,23 +11,22 @@ namespace BawsaqOffline
 {
     public sealed class PhoneQuotePreview : Script
     {
-        private const string StockDetailsMovie = "www_bawsaq_com_s_stock_view";
         private static readonly CultureInfo CurrencyCulture = CultureInfo.GetCultureInfo("en-US");
         private static readonly Color ChartColor = Color.FromArgb(255, 113, 210, 174);
         private static readonly Color PanelColor = Color.FromArgb(242, 21, 33, 38);
 
         private NativeQuoteFeed feed;
         private PhoneQuoteFrame frame;
-        private Scaleform movie;
+        private readonly NativeStockPage nativePage;
         private string dataDirectory;
         private bool initialized;
         private bool enabled;
-        private bool triedMovie;
+        private bool triedNativePage;
         private int refreshTime;
-        private int requestTime;
 
         public PhoneQuotePreview()
         {
+            nativePage = new NativeStockPage(RecordMovieResult);
             Tick += OnTick;
             Aborted += (sender, args) => Hide();
         }
@@ -61,16 +60,35 @@ namespace BawsaqOffline
 
                 Protagonist protagonist;
                 string reason;
-                bool storyReady = StoryRuntime.TryReadStoryPlayer(out protagonist, out reason);
-                bool browserOpen = storyReady && StoryRuntime.BrowserOpen();
-                int websiteId = browserOpen ? Function.Call<int>(Hash.GET_CURRENT_WEBSITE_ID) : 0;
-                if (!PhoneQuoteFrame.ShouldShow(storyReady, browserOpen, websiteId))
+                if (!StoryRuntime.TryReadStoryPlayer(out protagonist, out reason))
                 {
                     Hide();
                     return;
                 }
 
                 int now = Game.GameTime;
+                if (!StoryRuntime.BrowserOpen())
+                {
+                    PhoneQuoteFrame lastQuote = frame;
+                    HideQuote();
+                    // A second browser movie can use shared UI flags. Wait for the game's browser to exit.
+                    if (lastQuote != null && !triedNativePage)
+                    {
+                        triedNativePage = true;
+                        nativePage.Start(lastQuote, now);
+                    }
+                    nativePage.Tick(now);
+                    return;
+                }
+
+                nativePage.Dispose();
+                int websiteId = Function.Call<int>(Hash.GET_CURRENT_WEBSITE_ID);
+                if (!PhoneQuoteFrame.ShouldShow(true, true, websiteId))
+                {
+                    HideQuote();
+                    return;
+                }
+
                 if (frame == null || unchecked(now - refreshTime) >= 500)
                 {
                     DateTime time;
@@ -87,7 +105,6 @@ namespace BawsaqOffline
                     refreshTime = now;
                 }
 
-                ProbeStockPage(now);
                 if (frame != null)
                 {
                     // The original browser draws its fullscreen movie on lower script graphics layers.
@@ -106,30 +123,10 @@ namespace BawsaqOffline
             {
                 enabled = false;
                 Hide();
-                Trace.TraceError("BAWSAQ phone preview stopped: " + error.Message);
-            }
-        }
-
-        private void ProbeStockPage(int now)
-        {
-            if (!triedMovie)
-            {
-                triedMovie = true;
-                requestTime = now;
-                movie = Scaleform.RequestMovie(StockDetailsMovie);
-                if (movie == null)
-                    RecordMovieResult("The stock-detail movie request did not return a standalone handle.");
-            }
-
-            if (movie == null)
-                return;
-
-            bool loaded = movie.IsLoaded;
-            if (loaded || unchecked(now - requestTime) >= 2000)
-            {
-                RecordMovieResult(loaded ? "The stock-detail movie loaded as a standalone Scaleform resource." :
-                    "The stock-detail movie did not load within two seconds.");
-                ReleaseMovie();
+                if (dataDirectory != null && Directory.Exists(dataDirectory))
+                    RecordMovieResult("The phone preview stopped: " + error.Message);
+                else
+                    Trace.TraceError("BAWSAQ phone preview stopped: " + error.Message);
             }
         }
 
@@ -138,10 +135,7 @@ namespace BawsaqOffline
             Trace.TraceInformation("BAWSAQ phone preview: " + result);
             try
             {
-                string route = "Story Mode, website 4";
-                if (frame != null)
-                    route += ", AMU " + (frame.Cents / 100m).ToString("C2", CurrencyCulture);
-                File.WriteAllLines(Path.Combine(dataDirectory, "stock-page-probe.txt"), new[] { route, result });
+                File.WriteAllText(Path.Combine(dataDirectory, "stock-page-render.txt"), result + Environment.NewLine);
             }
             catch (IOException)
             {
@@ -155,28 +149,18 @@ namespace BawsaqOffline
 
         private void Hide()
         {
+            HideQuote();
+            nativePage.Dispose();
+        }
+
+        private void HideQuote()
+        {
             frame = null;
             if (feed != null)
             {
                 feed.Dispose();
                 feed = null;
             }
-            if (movie != null)
-            {
-                triedMovie = false;
-                ReleaseMovie();
-            }
-        }
-
-        private void ReleaseMovie()
-        {
-            if (movie == null)
-                return;
-
-            int handle = movie.Handle;
-            movie = null;
-            using (var resource = new OutputArgument(handle))
-                Function.Call(Hash.SET_SCALEFORM_MOVIE_AS_NO_LONGER_NEEDED, resource);
         }
 
         private static void Draw(PhoneQuoteFrame view)
