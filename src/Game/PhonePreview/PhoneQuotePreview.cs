@@ -38,8 +38,8 @@ namespace BawsaqOffline
                 return enabled;
 
             initialized = true;
-            string scripts = Path.GetDirectoryName(typeof(PhoneQuotePreview).Assembly.Location);
-            string config = Path.Combine(scripts, "BawsaqOffline.PhonePreview.ini");
+            // SHVDN shadow-copies the DLL. Filename is the original path in the configured scripts directory.
+            string config = Path.ChangeExtension(Filename, ".ini");
             if (!ModConfiguration.TestBuildEnabled(config) || !StoryModeGate.AllowsHostBuild(Game.FileVersion, true))
                 return false;
 
