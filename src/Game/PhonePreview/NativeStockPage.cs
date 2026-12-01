@@ -214,10 +214,11 @@ namespace BawsaqOffline
             if (movie == null)
                 return;
 
-            int handle = movie.Handle;
+            // OutputArgument accepts INativeValue. A boxed integer is rejected by this SHVDN release.
+            Scaleform releasedMovie = movie;
             movie = null;
             quote = null;
-            using (var resource = new OutputArgument(handle))
+            using (var resource = new OutputArgument(releasedMovie))
                 Function.Call(Hash.SET_SCALEFORM_MOVIE_AS_NO_LONGER_NEEDED, resource);
         }
     }
