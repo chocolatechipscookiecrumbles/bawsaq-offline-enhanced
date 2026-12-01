@@ -147,14 +147,17 @@ namespace BawsaqOffline
             }
 
             float price = PhoneQuoteFrame.MovieMoney(quote.Cents);
-            bool canTrade = TradingEnabled && quote.StoryCash.HasValue && quote.NativeState.Shares.HasValue;
-            string heading = quote.NativeState.Multiplier.HasValue && quote.NativeState.Multiplier.Value != 1f
-                ? "Local quote - story effect" : "Local quote";
+            bool canTrade = TradingEnabled && quote.CanTrade;
+            float? storyEffect = quote.NativeState.Multiplier;
+            string heading = !storyEffect.HasValue ? "Story effect unavailable" : storyEffect.Value == 1f
+                ? "Local quote" : "Story effect x" + storyEffect.Value.ToString("0.00", CultureInfo.InvariantCulture);
+            string chartCaption = quote.RecordedSamples == quote.Samples.Length ? "Local base-price history" :
+                "Base-price history (" + quote.RecordedSamples + "/" + quote.Samples.Length + " closes)";
             if (!TextSlot(0, "Local market") || !TextSlot(4, heading) ||
                 !TextSlot(5, quote.Company.Name) ||
                 !NumberSlot(6, price) || !TextSlot(7, "Recorded samples") ||
                 !NumberSlot(8, quote.RecordedSamples) || !MoneySlot(9, quote.Change) ||
-                !TextSlot(10, quote.DisplayTicker) || !TextSlot(11, "Local price history") ||
+                !TextSlot(10, quote.DisplayTicker) || !TextSlot(11, chartCaption) ||
                 !TextSlot(17, canTrade ? "Buy [B]" : "Read only") ||
                 !TextSlot(18, canTrade && quote.NativeState.Shares.Value > 0 ? "Sell [S]" : string.Empty) ||
                 !NumberSlot(22, (float)quote.ChangePercent) ||

@@ -113,12 +113,13 @@ namespace BawsaqOffline
         private static float? ReadMultiplier(Func<int, int?> read, int row)
         {
             int? count = read(SavedStocks + 442);
-            if (!count.HasValue || count.Value < 0 || count.Value > EventSlots ||
-                read(SavedStocks + 443) != EventSlots || read(SavedStocks + 452) != EventSlots ||
-                read(SavedStocks + 461) != EventSlots)
+            if (!count.HasValue || count.Value < 0 || count.Value > EventSlots)
                 return null;
             if (count.Value == 0)
                 return 1f;
+            if (read(SavedStocks + 443) != EventSlots || read(SavedStocks + 452) != EventSlots ||
+                read(SavedStocks + 461) != EventSlots)
+                return null;
 
             int eventIndex = -1;
             for (int slot = 0; slot < EventSlots; slot++)

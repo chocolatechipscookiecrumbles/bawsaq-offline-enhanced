@@ -14,6 +14,7 @@ namespace BawsaqOffline
         internal readonly int Cents;
         internal readonly float[] Samples;
         internal readonly int RecordedSamples;
+        internal bool CanTrade { get { return StoryCash.HasValue && NativeState.Shares.HasValue && NativeState.Multiplier.HasValue; } }
         internal readonly double High;
         internal readonly double Low;
         internal readonly double Average;

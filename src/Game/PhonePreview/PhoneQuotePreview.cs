@@ -13,6 +13,7 @@ namespace BawsaqOffline
 {
     public sealed class PhoneQuotePreview : Script
     {
+        private const int RefreshIntervalMs = 500;
         private static readonly CultureInfo CurrencyCulture = CultureInfo.GetCultureInfo("en-US");
         private static readonly Color ChartColor = Color.FromArgb(255, 113, 210, 174);
         private static readonly Color PanelColor = Color.FromArgb(242, 21, 33, 38);
@@ -31,8 +32,10 @@ namespace BawsaqOffline
         private bool portfolioRequested;
         private int selectedCompany;
         private int quantity = 1;
-        private int refreshTime;
-        private long observedSlot;
+        private int clockRefreshTime;
+        private int quoteRefreshTime;
+        private long marketSlot;
+        private long quoteSlot;
         private Protagonist framePlayer;
         private StockOrder? pendingOrder;
         private List<int> portfolio;
@@ -77,7 +80,7 @@ namespace BawsaqOffline
                 if (closeRequested)
                 {
                     closeRequested = false;
-                    Hide();
+                    CloseMarket();
                 }
 
                 Protagonist protagonist;
@@ -89,6 +92,12 @@ namespace BawsaqOffline
                 }
 
                 int now = Game.GameTime;
+                if (!ObserveMarket(now))
+                {
+                    Hide();
+                    return;
+                }
+
                 if (!StoryRuntime.BrowserOpen())
                 {
                     // A second browser movie can use shared UI flags. Wait for the game's browser to exit.
@@ -138,18 +147,18 @@ namespace BawsaqOffline
                         DrawControls();
                     }
                     else if (!nativePage.IsActive)
-                        HideQuote();
+                        frame = null;
 
                     return;
                 }
 
                 if (nativePage.IsActive)
-                    Hide();
+                    CloseMarket();
                 int websiteId = Function.Call<int>(Hash.GET_CURRENT_WEBSITE_ID);
                 if (!PhoneQuoteFrame.ShouldShow(true, true, websiteId))
                 {
                     browserWasBawsaq = false;
-                    HideQuote();
+                    frame = null;
                     return;
                 }
 
@@ -179,33 +188,42 @@ namespace BawsaqOffline
             }
         }
 
-        private bool RefreshQuote(Protagonist player, int now, bool force = false)
+        private bool ObserveMarket(int now, bool force = false)
         {
-            if (!force && frame != null && framePlayer == player && unchecked(now - refreshTime) < 500)
+            if (!force && feed != null && unchecked(now - clockRefreshTime) < RefreshIntervalMs)
                 return true;
 
             DateTime time;
             string reason;
             if (!StoryRuntime.TryReadClock(out time, out reason))
-            {
-                Hide();
                 return false;
-            }
 
             if (feed == null)
                 feed = NativeQuoteFeed.Open(dataDirectory);
-            long slot = time.Ticks / QuoteSeries.TicksPerSlot;
+            feed.Observe(time);
+            marketSlot = time.Ticks / QuoteSeries.TicksPerSlot;
+            clockRefreshTime = now;
+            return true;
+        }
+
+        private bool RefreshQuote(Protagonist player, int now, bool force = false)
+        {
+            if (force && !ObserveMarket(now, true))
+                return false;
+            if (!force && frame != null && framePlayer == player && quoteSlot == marketSlot &&
+                unchecked(now - quoteRefreshTime) < RefreshIntervalMs)
+                return true;
+
             int? cash = StoryRuntime.ReadCash(player);
             var nativeState = EnhancedStockState.Read(StoryRuntime.ReadStockGlobal, selectedCompany, (int)player);
-            if (frame == null || framePlayer != player || observedSlot != slot || frame.StoryCash != cash ||
+            if (frame == null || framePlayer != player || quoteSlot != marketSlot || frame.StoryCash != cash ||
                 frame.NativeState.Shares != nativeState.Shares || frame.NativeState.Multiplier != nativeState.Multiplier)
             {
-                feed.Observe(time);
                 frame = PhoneQuoteFrame.Read(feed, selectedCompany, cash, nativeState);
                 framePlayer = player;
-                observedSlot = slot;
+                quoteSlot = marketSlot;
             }
-            refreshTime = now;
+            quoteRefreshTime = now;
             return frame != null;
         }
 
@@ -275,9 +293,9 @@ namespace BawsaqOffline
                 tradeMessage = "Trading is disabled for this session.";
                 return;
             }
-            if (frame == null || !frame.StoryCash.HasValue || !frame.NativeState.Shares.HasValue)
+            if (frame == null || !frame.CanTrade)
             {
-                tradeMessage = "GTA's cash or portfolio is unavailable.";
+                tradeMessage = "GTA's cash, portfolio, or stock event state is unavailable.";
                 return;
             }
 
@@ -311,7 +329,8 @@ namespace BawsaqOffline
             if (!nativePage.TradingEnabled || !requested.HasValue)
                 return;
             StockOrder order = requested.Value;
-            if (!RefreshQuote(player, now, true) || (int)player != order.Player || selectedCompany != order.Company ||
+            if (!RefreshQuote(player, now, true) || !frame.CanTrade ||
+                (int)player != order.Player || selectedCompany != order.Company ||
                 frame.Cents != order.PriceCents)
             {
                 tradeMessage = "The quote or character changed. Review the order again.";
@@ -400,20 +419,20 @@ namespace BawsaqOffline
             }
         }
 
-        private void Hide()
+        private void CloseMarket()
         {
             browserWasBawsaq = false;
             portfolioRequested = false;
             portfolio = null;
             quantity = 1;
             CancelOrder();
-            HideQuote();
+            frame = null;
             nativePage.Dispose();
         }
 
-        private void HideQuote()
+        private void Hide()
         {
-            frame = null;
+            CloseMarket();
             if (feed != null)
             {
                 feed.Dispose();

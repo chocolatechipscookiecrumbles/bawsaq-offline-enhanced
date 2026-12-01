@@ -20,7 +20,7 @@ internal static class Program
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
-            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview, NativeStoryStockReads,
+            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview, NativeStoryStockReads, NativeStoryEventQuotes,
             NativeStoryStockOrders, NativeStoryStockRollback
         };
         int failures = 0;
@@ -505,6 +505,7 @@ internal static class Program
                 Equal(1234567, opening.StoryCash.Value);
                 Equal(5, opening.Samples.Length);
                 Equal(0, opening.RecordedSamples);
+                True(!opening.CanTrade, "Allowed trading at a quote with unknown native state.");
                 True(opening.High >= opening.Average && opening.Average >= opening.Low,
                     "Native detail statistics are out of order.");
                 double expectedAverage = (opening.Samples.Sum(sample => (double)sample) + 781.48d) / 6d;
@@ -537,6 +538,10 @@ internal static class Program
                     True(feed.TryGetClose("AMU", age, out time, out cents), "Preview test missed a closing sample.");
                     Near(cents / 100f, updated.Samples[updated.Samples.Length - 1 - age]);
                 }
+                feed.Observe(Midnight.AddHours(40));
+                var fullHistory = PhoneQuoteFrame.Read(feed, 0, 1234567);
+                Equal(5, fullHistory.RecordedSamples);
+                True(fullHistory.Samples.Distinct().Count() > 1, "Five recorded closes did not replace the baseline.");
             }
         });
     }
@@ -585,6 +590,8 @@ internal static class Program
         globals[saved + 442] = 0;
         Equal((float?)1f, EnhancedStockState.Read(read, Bet, 0).Multiplier);
         globals[saved + 443] = 7;
+        Equal((float?)1f, EnhancedStockState.Read(read, Bet, 0).Multiplier);
+        globals[saved + 442] = 1;
         state = EnhancedStockState.Read(read, Bet, 0);
         Equal(null, state.Multiplier);
         Equal((int?)12, state.Shares);
@@ -600,6 +607,61 @@ internal static class Program
         Near(1.5f, EnhancedStockState.LimitGain(1.5f, 700000000));
         Near(1.25f, EnhancedStockState.LimitGain(1.5f, 850000000));
         Near(1f, EnhancedStockState.LimitGain(1.5f, 1000000000));
+    }
+
+    private static void NativeStoryEventQuotes()
+    {
+        const int stocks = 57326, stats = 60207, saved = 114931 + 20571;
+        const int positive = 1, magnitudeHalf = 1 << 16, durationThreeTicks = 1 << 3;
+        int[] companies = { Bet, Fruit, Facade, Vapid, Companies.IndexOf("TNK") };
+        int[] rows = { 43, 15, 12, 36, 33 };
+        int[] statSlots = { 32, 12, 11, 26, 23 };
+        uint[] hashes = { 0xE57E6045u, 0xBFA67171u, 0x9FDF3EEBu, 0x52ABB392u, 0x630CF477u };
+        var globals = new Dictionary<int, int>
+        {
+            { stocks, 80 }, { stats, 39 }, { saved, 10 }, { saved + 22, 10 },
+            { saved + 442, companies.Length }, { saved + 443, 8 }, { saved + 452, 8 }, { saved + 461, 8 }
+        };
+        for (int i = 0; i < companies.Length; i++)
+        {
+            int stock = stocks + 1 + rows[i] * 36;
+            globals[stock + 8] = 1;
+            globals[stock + 35] = statSlots[i];
+            globals[stats + 1 + statSlots[i] * 7] = unchecked((int)hashes[i]);
+            globals[saved + 444 + i] = rows[i];
+            globals[saved + 453 + i] = 3;
+            // Exercise the directions reported for Hotel, Vice, Bus and Hitch Lift with fixture magnitudes.
+            bool rises = i == 0 || i == 1 || i == 4;
+            globals[saved + 462 + i] = durationThreeTicks | magnitudeHalf | (rises ? positive : 0);
+        }
+
+        var read = ReadStoryGlobals(globals);
+        InDirectory(path =>
+        {
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                feed.Observe(Midnight);
+                feed.Observe(Midnight.AddHours(8));
+                for (int i = 0; i < companies.Length; i++)
+                {
+                    int company = companies[i];
+                    string ticker = Companies.All[company].Ticker;
+                    int baseCents;
+                    True(feed.TryGetBasePrice(ticker, out baseCents), "Missing base quote for " + ticker);
+                    var active = PhoneQuoteFrame.Read(feed, company, 10000, EnhancedStockState.Read(read, company, 0));
+                    True(active.CanTrade, "An active event prevented a verified local quote for " + ticker);
+                    double expectedMultiplier = i == 0 || i == 1 || i == 4 ? 1.5d : .5d;
+                    Equal((int)Math.Floor(baseCents * expectedMultiplier), active.Cents);
+                    Equal(1, active.RecordedSamples);
+                    Near(baseCents / 100f, active.Samples[4]);
+
+                    globals[saved + 453 + i] = 0;
+                    var expired = PhoneQuoteFrame.Read(feed, company, 10000, EnhancedStockState.Read(read, company, 0));
+                    Equal(baseCents, expired.Cents);
+                    Equal(active.Samples, expired.Samples);
+                }
+            }
+        });
     }
 
     private static Dictionary<int, int> EmptyStoryPortfolio()
