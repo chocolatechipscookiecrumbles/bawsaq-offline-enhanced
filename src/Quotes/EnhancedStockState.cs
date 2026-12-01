@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace BawsaqOffline
 {
@@ -17,11 +18,12 @@ namespace BawsaqOffline
         private const int Stocks = 57326;
         private const int CommunityStats = 60207;
         private const int SavedGame = 114931;
-        private const int SavedStocks = SavedGame + 20571;
-        private const int Cash = 62201;
+        internal const int SavedStocks = SavedGame + 20571;
+        internal const int Cash = 62201;
         private const int MissionFlags = SavedGame + 9092 + 330;
-        private const int PositionSlots = 10;
+        internal const int PositionSlots = 10;
         private const int EventSlots = 8;
+        internal const int StockCount = 80;
 
         internal static EnhancedStockState Read(Func<int, int?> read, int company, int player)
         {
@@ -34,26 +36,55 @@ namespace BawsaqOffline
             return new EnhancedStockState(ReadShares(read, row, player), ReadMultiplier(read, row));
         }
 
-        private static int FindStockRow(Func<int, int?> read, int company)
+        internal static int FindStockRow(Func<int, int?> read, int company)
         {
-            const int stockCount = 80;
-            if (company < 0 || company >= Companies.All.Count || read(Stocks) != stockCount ||
+            if (company < 0 || company >= Companies.All.Count || read(Stocks) != StockCount ||
                 read(CommunityStats) != Companies.All.Count)
                 return -1;
 
-            for (int row = 0; row < stockCount; row++)
+            for (int row = 0; row < StockCount; row++)
             {
-                int stock = Stocks + 1 + row * 36;
-                if (read(stock + 8) != 1)
-                    continue;
-                int? stat = read(stock + 35);
-                if (!stat.HasValue || stat.Value < 0 || stat.Value >= Companies.All.Count)
-                    continue;
-                int? hash = read(CommunityStats + 1 + stat.Value * 7);
-                if (hash.HasValue && EnhancedStockStats.CompanyIndex(unchecked((uint)hash.Value)) == company)
+                if (CompanyForRow(read, row) == company)
                     return row;
             }
             return -1;
+        }
+
+        internal static List<int> ReadPortfolio(Func<int, int?> read, int player)
+        {
+            int ids = SavedStocks + 33 * player;
+            if (player < 0 || player > 2 || read(Stocks) != StockCount || read(CommunityStats) != Companies.All.Count ||
+                read(ids) != PositionSlots || read(ids + 22) != PositionSlots)
+                return null;
+
+            var companies = new List<int>();
+            for (int slot = 0; slot < PositionSlots; slot++)
+            {
+                int? shares = read(ids + 23 + slot);
+                int? row = read(ids + 1 + slot);
+                if (!shares.HasValue || shares.Value < 0 || !row.HasValue ||
+                    (shares.Value > 0 && (row.Value < 0 || row.Value >= StockCount)))
+                    return null;
+                if (shares.Value == 0)
+                    continue;
+                int company = CompanyForRow(read, row.Value);
+                if (company >= 0 && !companies.Contains(company))
+                    companies.Add(company);
+            }
+            companies.Sort();
+            return companies;
+        }
+
+        private static int CompanyForRow(Func<int, int?> read, int row)
+        {
+            int stock = Stocks + 1 + row * 36;
+            if (read(stock + 8) != 1)
+                return -1;
+            int? stat = read(stock + 35);
+            if (!stat.HasValue || stat.Value < 0 || stat.Value >= Companies.All.Count)
+                return -1;
+            int? hash = read(CommunityStats + 1 + stat.Value * 7);
+            return hash.HasValue ? EnhancedStockStats.CompanyIndex(unchecked((uint)hash.Value)) : -1;
         }
 
         private static int? ReadShares(Func<int, int?> read, int row, int player)

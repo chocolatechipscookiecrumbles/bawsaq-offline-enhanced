@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -19,14 +20,23 @@ namespace BawsaqOffline
         private NativeQuoteFeed feed;
         private PhoneQuoteFrame frame;
         private readonly NativeStockPage nativePage;
+        private readonly StoryStockTrade trade = new StoryStockTrade(StoryRuntime.ReadStockGlobal,
+            StoryRuntime.WriteStockGlobal, player => StoryRuntime.ReadCash((Protagonist)player), StoryRuntime.WriteCash);
         private string dataDirectory;
         private bool initialized;
         private bool enabled;
         private bool browserWasBawsaq;
         private bool closeRequested;
+        private bool confirmRequested;
+        private bool portfolioRequested;
         private int selectedCompany;
+        private int quantity = 1;
         private int refreshTime;
         private long observedSlot;
+        private Protagonist framePlayer;
+        private StockOrder? pendingOrder;
+        private List<int> portfolio;
+        private string tradeMessage;
 
         public PhoneQuotePreview()
         {
@@ -52,6 +62,7 @@ namespace BawsaqOffline
                 return false;
 
             dataDirectory = Path.Combine(local, "BawsaqOffline", "phone-preview");
+            nativePage.TradingEnabled = ModConfiguration.Enabled(config, "EnableLocalTrading");
             enabled = true;
             return true;
         }
@@ -90,11 +101,34 @@ namespace BawsaqOffline
 
                     if (nativePage.IsActive)
                     {
+                        if (framePlayer != protagonist)
+                        {
+                            portfolioRequested = false;
+                            portfolio = null;
+                            quantity = 1;
+                            CancelOrder();
+                        }
                         if (!RefreshQuote(protagonist, now))
                         {
                             Hide();
                             return;
                         }
+
+                        if (portfolioRequested)
+                        {
+                            portfolioRequested = false;
+                            CancelOrder();
+                            if (portfolio == null)
+                                LoadPortfolio(protagonist);
+                            else
+                                portfolio = null;
+                        }
+
+                        if (confirmRequested)
+                            ConfirmOrder(protagonist, now);
+
+                        if (frame == null && !RefreshQuote(protagonist, now))
+                            return;
                         nativePage.Tick(frame, now);
                     }
 
@@ -109,7 +143,8 @@ namespace BawsaqOffline
                     return;
                 }
 
-                nativePage.Dispose();
+                if (nativePage.IsActive)
+                    Hide();
                 int websiteId = Function.Call<int>(Hash.GET_CURRENT_WEBSITE_ID);
                 if (!PhoneQuoteFrame.ShouldShow(true, true, websiteId))
                 {
@@ -144,9 +179,9 @@ namespace BawsaqOffline
             }
         }
 
-        private bool RefreshQuote(Protagonist player, int now)
+        private bool RefreshQuote(Protagonist player, int now, bool force = false)
         {
-            if (frame != null && unchecked(now - refreshTime) < 500)
+            if (!force && frame != null && framePlayer == player && unchecked(now - refreshTime) < 500)
                 return true;
 
             DateTime time;
@@ -162,11 +197,12 @@ namespace BawsaqOffline
             long slot = time.Ticks / QuoteSeries.TicksPerSlot;
             int? cash = StoryRuntime.ReadCash(player);
             var nativeState = EnhancedStockState.Read(StoryRuntime.ReadStockGlobal, selectedCompany, (int)player);
-            if (frame == null || observedSlot != slot || frame.StoryCash != cash ||
+            if (frame == null || framePlayer != player || observedSlot != slot || frame.StoryCash != cash ||
                 frame.NativeState.Shares != nativeState.Shares || frame.NativeState.Multiplier != nativeState.Multiplier)
             {
                 feed.Observe(time);
                 frame = PhoneQuoteFrame.Read(feed, selectedCompany, cash, nativeState);
+                framePlayer = player;
                 observedSlot = slot;
             }
             refreshTime = now;
@@ -185,6 +221,25 @@ namespace BawsaqOffline
                 case Keys.Back:
                     closeRequested = true;
                     return;
+                case Keys.P:
+                    portfolioRequested = true;
+                    return;
+                case Keys.B:
+                case Keys.S:
+                    PreviewOrder(args.KeyCode == Keys.B);
+                    return;
+                case Keys.Enter:
+                    confirmRequested = pendingOrder.HasValue;
+                    return;
+                case Keys.Up:
+                case Keys.Down:
+                    if (!nativePage.TradingEnabled)
+                        return;
+                    int increment = args.Control ? 100 : args.Shift ? 10 : 1;
+                    quantity = (int)Math.Max(1L, Math.Min(int.MaxValue,
+                        quantity + (args.KeyCode == Keys.Up ? (long)increment : -increment)));
+                    CancelOrder();
+                    return;
                 case Keys.Left:
                     step = -1;
                     break;
@@ -201,8 +256,131 @@ namespace BawsaqOffline
                     return;
             }
 
-            selectedCompany = PhoneQuoteFrame.StepCompany(selectedCompany, step);
+            CancelOrder();
+            if (portfolio == null)
+                selectedCompany = PhoneQuoteFrame.StepCompany(selectedCompany, step);
+            else
+            {
+                int slot = portfolio.IndexOf(selectedCompany);
+                selectedCompany = portfolio[((slot + step) % portfolio.Count + portfolio.Count) % portfolio.Count];
+            }
             frame = null;
+        }
+
+        private void PreviewOrder(bool buy)
+        {
+            CancelOrder();
+            if (!nativePage.TradingEnabled)
+            {
+                tradeMessage = "Trading is disabled for this session.";
+                return;
+            }
+            if (frame == null || !frame.StoryCash.HasValue || !frame.NativeState.Shares.HasValue)
+            {
+                tradeMessage = "GTA's cash or portfolio is unavailable.";
+                return;
+            }
+
+            var order = new StockOrder(selectedCompany, (int)framePlayer, quantity, frame.Cents, buy,
+                frame.StoryCash.Value, frame.NativeState.Shares.Value);
+            if (buy && order.CashDollars > order.ExpectedCash)
+                tradeMessage = "Insufficient Story Mode cash.";
+            else if (!buy && order.Shares > order.ExpectedShares)
+                tradeMessage = "You do not own that many shares.";
+            else if (order.CashDollars < 1 || order.CashDollars > int.MaxValue)
+                tradeMessage = "This total is outside the game's cash range.";
+            else
+            {
+                pendingOrder = order;
+                tradeMessage = (buy ? "Buy " : "Sell ") + order.Shares + " " + frame.DisplayTicker + " for " +
+                    order.CashDollars.ToString("C0", CurrencyCulture) + "   Enter confirms";
+            }
+        }
+
+        private void CancelOrder()
+        {
+            pendingOrder = null;
+            confirmRequested = false;
+            tradeMessage = null;
+        }
+
+        private void ConfirmOrder(Protagonist player, int now)
+        {
+            StockOrder? requested = pendingOrder;
+            CancelOrder();
+            if (!nativePage.TradingEnabled || !requested.HasValue)
+                return;
+            StockOrder order = requested.Value;
+            if (!RefreshQuote(player, now, true) || (int)player != order.Player || selectedCompany != order.Company ||
+                frame.Cents != order.PriceCents)
+            {
+                tradeMessage = "The quote or character changed. Review the order again.";
+                return;
+            }
+
+            StockTradeResult result = trade.Execute(order, () => StoryRuntime.AllowsStockTrade(order.Player));
+            switch (result)
+            {
+                case StockTradeResult.Completed:
+                    if (portfolio != null)
+                        LoadPortfolio(player);
+                    tradeMessage = (order.Buy ? "Bought " : "Sold ") + order.Shares + " shares for " +
+                        order.CashDollars.ToString("C0", CurrencyCulture) + ". Save through GTA to keep the trade.";
+                    frame = null;
+                    break;
+                case StockTradeResult.RollbackFailed:
+                    nativePage.TradingEnabled = false;
+                    tradeMessage = "Trade stopped. Reload your last save before saving again.";
+                    RecordMovieResult(tradeMessage);
+                    frame = null;
+                    break;
+                case StockTradeResult.Inactive:
+                    tradeMessage = "Trade unavailable during a save or session change.";
+                    break;
+                case StockTradeResult.UnverifiedState:
+                    tradeMessage = "GTA's cash and portfolio state did not validate.";
+                    break;
+                case StockTradeResult.Changed:
+                    tradeMessage = "Cash or holdings changed. Review the order again.";
+                    break;
+                case StockTradeResult.InsufficientCash:
+                    tradeMessage = "Insufficient Story Mode cash.";
+                    break;
+                case StockTradeResult.InsufficientShares:
+                    tradeMessage = "You do not own that many shares.";
+                    break;
+                case StockTradeResult.PortfolioFull:
+                    tradeMessage = "GTA's portfolio has no free stock slots.";
+                    break;
+                case StockTradeResult.RolledBack:
+                    tradeMessage = "The trade failed. Cash and holdings were restored.";
+                    break;
+                default:
+                    tradeMessage = "This order is outside the game's limits.";
+                    break;
+            }
+        }
+
+        private void LoadPortfolio(Protagonist player)
+        {
+            portfolio = EnhancedStockState.ReadPortfolio(StoryRuntime.ReadStockGlobal, (int)player);
+            if (portfolio == null)
+            {
+                tradeMessage = "GTA's portfolio is unavailable.";
+                return;
+            }
+            if (portfolio.Count == 0)
+            {
+                portfolio = null;
+                tradeMessage = "No BAWSAQ holdings for this character.";
+                return;
+            }
+
+            if (!portfolio.Contains(selectedCompany))
+            {
+                selectedCompany = portfolio[0];
+                frame = null;
+            }
         }
 
         private void RecordMovieResult(string result)
@@ -225,6 +403,10 @@ namespace BawsaqOffline
         private void Hide()
         {
             browserWasBawsaq = false;
+            portfolioRequested = false;
+            portfolio = null;
+            quantity = 1;
+            CancelOrder();
             HideQuote();
             nativePage.Dispose();
         }
@@ -270,11 +452,16 @@ namespace BawsaqOffline
 
         private void DrawControls()
         {
-            Box(.20f, .942f, .60f, .041f, PanelColor);
-            string position = (selectedCompany + 1).ToString(CultureInfo.InvariantCulture) + " / " +
-                Companies.All.Count.ToString(CultureInfo.InvariantCulture);
-            Text(position + "   Left/Right  Browse   PgUp/PgDn  Skip five   Backspace  Close",
-                .22f, .953f, .30f, Color.White);
+            Box(.14f, .91f, .72f, .076f, PanelColor);
+            int shown = portfolio == null ? selectedCompany + 1 : portfolio.IndexOf(selectedCompany) + 1;
+            int count = portfolio == null ? Companies.All.Count : portfolio.Count;
+            string section = portfolio == null ? "Market" : "Portfolio";
+            Text(section + " " + shown + " / " + count +
+                "   Left/Right Browse   PgUp/PgDn Skip five   P Market/Portfolio   Backspace Close",
+                .16f, .92f, .29f, Color.White);
+            string controls = nativePage.TradingEnabled
+                ? "Quantity " + quantity + "   Up/Down Adjust   B Buy   S Sell   Enter Confirm" : "Read-only quotes";
+            Text(tradeMessage ?? controls, .16f, .953f, .29f, ChartColor);
         }
 
         private static void Text(string text, float x, float y, float size, Color color)

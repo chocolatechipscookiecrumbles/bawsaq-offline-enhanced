@@ -39,9 +39,9 @@ The installed Script Hook V is `3725.0.1013.20` and the installed ScriptHookVDot
 3. Gate the adapter on the exact build and a loaded single-player session before opening the feed or changing any game state. Close the feed and release any game-side registrations on shutdown or state changes. Build locally and stage the adapter in the project build folder for a controlled test.
 4. On a backed-up Story Mode save, buy one share with native cash, confirm the holding survives save reload and a full restart, then sell it and check the cash credit. Check one Lester mission's price movement, verify that LCN still behaves normally, and exercise unsupported build and session states in standalone tests.
 
-### Local stock-detail browser
+### Local Story Mode market
 
-Build the proof of concept against the installed Enhanced scripting assembly.
+Build the local market against the installed Enhanced scripting assembly.
 
 ```powershell
 .\build.ps1 -ShvdnReference '..\ScriptHookVDotNet3.dll' -BuildPhonePreview
@@ -53,7 +53,13 @@ Use Left and Right to browse all 39 companies, Page Up and Page Down to skip fiv
 
 On the exact supported build, the local browser reads the selected stock's saved share count and any active stock event from Story Mode state. It checks the stock identity and save-array sizes before using that data. Active game events affect the current quote and the chart's current point. The saved history remains a series of base quotes. If the game layout cannot be validated, the browser keeps the local quote and omits the unavailable game-owned fields. [Enhanced price modifiers](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/stock_controller.c#L314-L617) · [Enhanced share lookup](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L554876-L554896)
 
-The local browser is read-only. Native trade and portfolio updates still need a verified offline transaction interface. To remove the local browser, close GTA and move its DLL and INI out of `scripts`.
+The local browser supports trading on Enhanced `1.0.1013.20` with `EnableLocalTrading=true`. Adjust the quantity with **Up/Down** (hold **Shift** for ten or **Ctrl** for a hundred). Press **B** to preview a buy or **S** to preview a sale, then **Enter** to confirm the displayed whole-dollar total. Press **P** to browse the active protagonist's BAWSAQ holdings or return to all 39 stocks.
+
+The order uses the local quote and updates the protagonist's actual Story Mode cash and the game's save-owned portfolio. The adapter rounds buys up and sales down, revalidates the quote, cash and shares at confirmation, and checks that the writes took effect. It operates outside the original browser and suspends during autosaves and session transitions. Save through GTA after trading. The quote history is stored locally and is shared across Story Mode saves. The original phone link still opens GTA's BAWSAQ page, which can report maintenance.
+
+For the first in-game test, use a backed-up or disposable Story Mode slot. Buy one share and check the My Cash and Owned fields against the confirmation. Save in GTA, restart, reopen the local market, and check the holding in the portfolio before selling it. Standalone tests cover order rounding, balance and holdings updates, and rollback. Save reload and restart behavior still require the in-game test.
+
+To run the local market with trading disabled, close GTA and set `EnableLocalTrading=false`. To remove the local market, close GTA and move its DLL and INI out of `scripts`.
 
 ## F10 adapter development test target
 

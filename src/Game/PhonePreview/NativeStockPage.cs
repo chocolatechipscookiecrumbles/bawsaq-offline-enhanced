@@ -22,6 +22,7 @@ namespace BawsaqOffline
 
         internal bool IsActive { get { return movie != null; } }
         internal bool IsDisplaying { get { return IsActive && phase == Phase.Displaying; } }
+        internal bool TradingEnabled { get; set; }
 
         internal NativeStockPage(Action<string> report)
         {
@@ -146,14 +147,16 @@ namespace BawsaqOffline
             }
 
             float price = PhoneQuoteFrame.MovieMoney(quote.Cents);
+            bool canTrade = TradingEnabled && quote.StoryCash.HasValue && quote.NativeState.Shares.HasValue;
             string heading = quote.NativeState.Multiplier.HasValue && quote.NativeState.Multiplier.Value != 1f
-                ? "Local quote - story effect" : "Local quote - read only";
+                ? "Local quote - story effect" : "Local quote";
             if (!TextSlot(0, "Local market") || !TextSlot(4, heading) ||
                 !TextSlot(5, quote.Company.Name) ||
                 !NumberSlot(6, price) || !TextSlot(7, "Recorded samples") ||
                 !NumberSlot(8, quote.RecordedSamples) || !MoneySlot(9, quote.Change) ||
                 !TextSlot(10, quote.DisplayTicker) || !TextSlot(11, "Local price history") ||
-                !TextSlot(17, "Read only") || !TextSlot(18, string.Empty) ||
+                !TextSlot(17, canTrade ? "Buy [B]" : "Read only") ||
+                !TextSlot(18, canTrade && quote.NativeState.Shares.Value > 0 ? "Sell [S]" : string.Empty) ||
                 !NumberSlot(22, (float)quote.ChangePercent) ||
                 !TextSlot(23, "High") || !MoneySlot(24, quote.High) ||
                 !TextSlot(25, "Low") || !MoneySlot(26, quote.Low) ||

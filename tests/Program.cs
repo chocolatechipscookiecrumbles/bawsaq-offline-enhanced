@@ -20,7 +20,8 @@ internal static class Program
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
-            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview, NativeStoryStockReads
+            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview, NativeStoryStockReads,
+            NativeStoryStockOrders, NativeStoryStockRollback
         };
         int failures = 0;
         foreach (Action test in tests)
@@ -599,6 +600,114 @@ internal static class Program
         Near(1.5f, EnhancedStockState.LimitGain(1.5f, 700000000));
         Near(1.25f, EnhancedStockState.LimitGain(1.5f, 850000000));
         Near(1f, EnhancedStockState.LimitGain(1.5f, 1000000000));
+    }
+
+    private static Dictionary<int, int> EmptyStoryPortfolio()
+    {
+        const int stocks = 57326, stats = 60207, saved = 114931 + 20571, cash = 62201;
+        const int bettaRow = 43, bettaStat = 32;
+        int row = stocks + 1 + bettaRow * 36;
+        return new Dictionary<int, int>
+        {
+            { stocks, 80 }, { stats, 39 }, { row + 8, 1 }, { row + 35, bettaStat },
+            { stats + 1 + bettaStat * 7, unchecked((int)0xE57E6045u) },
+            { saved, 10 }, { saved + 11, 10 }, { saved + 22, 10 },
+            { cash, 3 }, { cash + 1, 1000 },
+            { saved + 34, 27 }, { saved + 56, 2 }
+        };
+    }
+
+    private static Func<int, int?> ReadStoryGlobals(Dictionary<int, int> globals)
+    {
+        return index =>
+        {
+            int value;
+            return globals.TryGetValue(index, out value) ? value : 0;
+        };
+    }
+
+    private static void NativeStoryStockOrders()
+    {
+        const int saved = 114931 + 20571, cashCache = 62202;
+        var globals = EmptyStoryPortfolio();
+        var read = ReadStoryGlobals(globals);
+        int cashStat = 1000;
+        var adapter = new StoryStockTrade(read, (index, value) => globals[index] = value,
+            player => cashStat, (player, value) => { cashStat = value; return true; });
+        var buy = new StockOrder(Bet, 0, 1, 58398, true, 1000, 0);
+
+        Equal(StockTradeResult.Inactive, adapter.Execute(buy, () => false));
+        Equal(StockTradeResult.InsufficientCash, adapter.Execute(
+            new StockOrder(Bet, 0, 2, 58398, true, 1000, 0), () => true));
+        globals[cashCache] = 999;
+        Equal(StockTradeResult.UnverifiedState, adapter.Execute(buy, () => true));
+        globals[cashCache] = 1000;
+        Equal(0, EnhancedStockState.ReadPortfolio(read, 0).Count);
+
+        Equal(StockTradeResult.Completed, adapter.Execute(buy, () => true));
+        Equal(416, cashStat);
+        Equal(416, globals[cashCache]);
+        Equal(43, globals[saved + 1]);
+        Equal(1, globals[saved + 23]);
+        Near(583.98f, BitConverter.ToSingle(BitConverter.GetBytes(globals[saved + 12]), 0));
+        Equal(new[] { Bet }, EnhancedStockState.ReadPortfolio(read, 0).ToArray());
+        Equal(StockTradeResult.Changed, adapter.Execute(buy, () => true));
+        Equal(StockTradeResult.InsufficientShares, adapter.Execute(
+            new StockOrder(Bet, 0, 2, 58398, false, 416, 1), () => true));
+        Equal(StockTradeResult.Completed, adapter.Execute(
+            new StockOrder(Bet, 0, 1, 58398, false, 416, 1), () => true));
+        Equal(999, cashStat);
+        Equal(999, globals[cashCache]);
+        Equal(0, globals[saved + 23]);
+        Equal(0, globals[saved + 12]);
+        Equal(0, EnhancedStockState.ReadPortfolio(read, 0).Count);
+        Equal(27, globals[saved + 34]);
+        Equal(2, globals[saved + 56]);
+
+        for (int slot = 0; slot < 10; slot++)
+        {
+            globals[saved + 1 + slot] = slot;
+            globals[saved + 23 + slot] = 1;
+        }
+        Equal(StockTradeResult.PortfolioFull, adapter.Execute(
+            new StockOrder(Bet, 0, 1, 58398, true, 999, 0), () => true));
+        Equal(0, EnhancedStockState.ReadPortfolio(read, 0).Count);
+        Equal(999, cashStat);
+    }
+
+    private static void NativeStoryStockRollback()
+    {
+        const int saved = 114931 + 20571, cashCache = 62202;
+        var globals = EmptyStoryPortfolio();
+        var read = ReadStoryGlobals(globals);
+        int cashStat = 1000;
+        var buy = new StockOrder(Bet, 0, 1, 58398, true, 1000, 0);
+        bool failWhileWritingShares = true;
+        bool failToRestoreCash = false;
+        var adapter = new StoryStockTrade(read, (index, value) =>
+        {
+            globals[index] = value;
+            if (failWhileWritingShares && index == saved + 23 && value == 1)
+                throw new InvalidOperationException("Simulated interrupted native write.");
+        }, player => cashStat, (player, value) =>
+        {
+            if (!(failToRestoreCash && value == 1000))
+                cashStat = value;
+            return false;
+        });
+
+        Equal(StockTradeResult.RolledBack, adapter.Execute(buy, () => true));
+        failWhileWritingShares = false;
+        Equal(StockTradeResult.RolledBack, adapter.Execute(buy, () => true));
+        Equal(1000, cashStat);
+        Equal(1000, globals[cashCache]);
+        Equal(0, globals[saved + 1]);
+        Equal(0, globals[saved + 12]);
+        Equal(0, globals[saved + 23]);
+        failToRestoreCash = true;
+        Equal(StockTradeResult.RollbackFailed, adapter.Execute(buy, () => true));
+        Equal(1000, globals[cashCache]);
+        Equal(0, globals[saved + 23]);
     }
 
     private static void InDirectory(Action<string> test)

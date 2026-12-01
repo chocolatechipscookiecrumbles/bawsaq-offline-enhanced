@@ -29,12 +29,17 @@ namespace BawsaqOffline
     {
         public static bool TestBuildEnabled(string path)
         {
+            return Enabled(path, "EnableUnverifiedTestBuild");
+        }
+
+        internal static bool Enabled(string path, string setting)
+        {
             if (!File.Exists(path))
                 return false;
 
             foreach (string line in File.ReadLines(path))
             {
-                if (string.Equals(line.Trim(), "EnableUnverifiedTestBuild=true", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(line.Trim(), setting + "=true", StringComparison.OrdinalIgnoreCase))
                     return true;
             }
             return false;

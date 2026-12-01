@@ -31,6 +31,25 @@ namespace BawsaqOffline
             }
         }
 
+        internal static void WriteStockGlobal(int index, int value)
+        {
+            GlobalVariable.Get(index).Write<int>(value);
+        }
+
+        internal static bool WriteCash(int player, int dollars)
+        {
+            return Function.Call<bool>(Hash.STAT_SET_INT, CashStats[player], dollars, true);
+        }
+
+        internal static bool AllowsStockTrade(int player)
+        {
+            Protagonist current;
+            string reason;
+            return StoryModeGate.AllowsHostBuild(Game.FileVersion, true) &&
+                TryReadStoryPlayer(out current, out reason) && (int)current == player && !BrowserOpen() &&
+                !Function.Call<bool>(Hash.IS_AUTO_SAVE_IN_PROGRESS);
+        }
+
         internal static int? ReadNonNegativeStat(uint stat)
         {
             using (var output = new OutputArgument())
