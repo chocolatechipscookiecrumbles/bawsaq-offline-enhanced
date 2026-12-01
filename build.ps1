@@ -54,7 +54,7 @@ if ($BuildPhonePreview) {
         $previewFrame
     )
     $previewDll = Join-Path $previewDirectory 'BawsaqOffline.PhonePreview.dll'
-    & $compiler @commonFlags /define:TRACE /target:library "/out:$previewDll" "/reference:$reference" /reference:System.Drawing.dll @quoteSources @previewSources
+    & $compiler @commonFlags /define:TRACE /target:library "/out:$previewDll" "/reference:$reference" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll @quoteSources @previewSources
     if ($LASTEXITCODE -ne 0) { throw 'Phone preview build failed.' }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'config.phone-preview.ini.example') `
         -Destination (Join-Path $previewDirectory 'BawsaqOffline.PhonePreview.ini')

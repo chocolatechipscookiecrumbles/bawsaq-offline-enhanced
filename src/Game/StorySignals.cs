@@ -6,12 +6,6 @@ namespace BawsaqOffline
     internal static class StorySignals
     {
         private static readonly uint MissionCount = StringHash.AtStringHash("NUM_MISSIONS_COMPLETED", 0);
-        private static readonly uint[] CashStats =
-        {
-            StringHash.AtStringHash("SP0_TOTAL_CASH", 0),
-            StringHash.AtStringHash("SP1_TOTAL_CASH", 0),
-            StringHash.AtStringHash("SP2_TOTAL_CASH", 0)
-        };
         private static readonly uint[] MissionScripts =
         {
             StringHash.AtStringHash("assassin_valet", 0),
@@ -26,12 +20,12 @@ namespace BawsaqOffline
 
         public static int? ReadCash(Protagonist player)
         {
-            return ReadStat(CashStats[(int)player]);
+            return StoryRuntime.ReadCash(player);
         }
 
         public static int? CompletedMissionCount()
         {
-            return ReadStat(MissionCount);
+            return StoryRuntime.ReadNonNegativeStat(MissionCount);
         }
 
         public static bool TryReadMarketMission(out StoryEvent? running)
@@ -54,15 +48,5 @@ namespace BawsaqOffline
             return Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, script);
         }
 
-        private static int? ReadStat(uint stat)
-        {
-            using (var output = new OutputArgument())
-            {
-                if (!Function.Call<bool>(Hash.STAT_GET_INT, stat, output, -1))
-                    return null;
-                int value = output.GetResult<int>();
-                return value >= 0 ? (int?)value : null;
-            }
-        }
     }
 }

@@ -7,6 +7,28 @@ namespace BawsaqOffline
     internal static class StoryRuntime
     {
         private static readonly uint BrowserScript = StringHash.AtStringHash("appinternet", 0);
+        private static readonly uint[] CashStats =
+        {
+            StringHash.AtStringHash("SP0_TOTAL_CASH", 0),
+            StringHash.AtStringHash("SP1_TOTAL_CASH", 0),
+            StringHash.AtStringHash("SP2_TOTAL_CASH", 0)
+        };
+
+        public static int? ReadCash(Protagonist player)
+        {
+            return ReadNonNegativeStat(CashStats[(int)player]);
+        }
+
+        internal static int? ReadNonNegativeStat(uint stat)
+        {
+            using (var output = new OutputArgument())
+            {
+                if (!Function.Call<bool>(Hash.STAT_GET_INT, stat, output, -1))
+                    return null;
+                int value = output.GetResult<int>();
+                return value >= 0 ? (int?)value : null;
+            }
+        }
 
         public static bool BrowserOpen()
         {

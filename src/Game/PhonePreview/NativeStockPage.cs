@@ -11,7 +11,6 @@ namespace BawsaqOffline
         private const string BrowserMovie = "web_browser";
         private const string StockPage = "WWW_BAWSAQ_COM_S_STOCK_VIEW";
         private const int LoadTimeoutMs = 3000;
-        private const int DisplayTimeMs = 8000;
         private readonly Action<string> report;
         private Scaleform movie;
         private PhoneQuoteFrame quote;
@@ -20,6 +19,9 @@ namespace BawsaqOffline
         private Phase phase;
 
         private enum Phase { BrowserLoading, PageLoading, VerifyingPage, Displaying }
+
+        internal bool IsActive { get { return movie != null; } }
+        internal bool IsDisplaying { get { return IsActive && phase == Phase.Displaying; } }
 
         internal NativeStockPage(Action<string> report)
         {
@@ -41,7 +43,7 @@ namespace BawsaqOffline
             report("The original browser parent allocated a handle after the phone browser closed.");
         }
 
-        internal void Tick(int now)
+        internal void Tick(PhoneQuoteFrame snapshot, int now)
         {
             if (movie == null)
                 return;
@@ -104,6 +106,7 @@ namespace BawsaqOffline
                             return;
                         }
 
+                        quote = snapshot;
                         if (!Populate())
                         {
                             Finish("The BAWSAQ container loaded, but a quote or chart method was unavailable.");
@@ -118,22 +121,36 @@ namespace BawsaqOffline
                     break;
 
                 case Phase.Displaying:
-                    if (elapsed >= DisplayTimeMs)
-                        Dispose();
-                    else
-                        Function.Call(Hash.DRAW_SCALEFORM_MOVIE, movie.Handle, .675f, .62f, .58f, .58f,
-                            255, 255, 255, 255, 0);
+                    if (!ReferenceEquals(quote, snapshot))
+                    {
+                        quote = snapshot;
+                        if (!Populate())
+                        {
+                            Finish("The stock-detail display did not accept the updated quote.");
+                            return;
+                        }
+                    }
+                    Function.Call(Hash.DRAW_SCALEFORM_MOVIE, movie.Handle, .5f, .47f, .94f, .94f,
+                        255, 255, 255, 255, 0);
                     break;
             }
         }
 
         private bool Populate()
         {
+            if (quote.StoryCash.HasValue && Begin("PROXY_FUNCTION"))
+            {
+                Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 0);
+                Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, quote.StoryCash.Value);
+                End();
+            }
+
             float price = PhoneQuoteFrame.MovieMoney(quote.Cents);
-            if (!TextSlot(4, "Local quote - read only") || !TextSlot(5, "Ammu-Nation") ||
+            if (!TextSlot(0, "Local market") || !TextSlot(4, "Local quote - read only") ||
+                !TextSlot(5, quote.Company.Name) ||
                 !NumberSlot(6, price) || !TextSlot(7, "Recorded samples") ||
                 !NumberSlot(8, quote.RecordedSamples) || !MoneySlot(9, quote.Change) ||
-                !TextSlot(10, PhoneQuoteFrame.Ticker) || !TextSlot(11, "Local price history") ||
+                !TextSlot(10, quote.DisplayTicker) || !TextSlot(11, "Local price history") ||
                 !TextSlot(17, "Read only") || !TextSlot(18, string.Empty) ||
                 !NumberSlot(22, (float)quote.ChangePercent) ||
                 !TextSlot(23, "High") || !MoneySlot(24, quote.High) ||

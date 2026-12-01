@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Windows.Forms;
 using GTA;
 using GTA.Native;
 using GTA.UI;
@@ -21,13 +22,17 @@ namespace BawsaqOffline
         private string dataDirectory;
         private bool initialized;
         private bool enabled;
-        private bool triedNativePage;
+        private bool browserWasBawsaq;
+        private bool closeRequested;
+        private int selectedCompany;
         private int refreshTime;
+        private long observedSlot;
 
         public PhoneQuotePreview()
         {
             nativePage = new NativeStockPage(RecordMovieResult);
             Tick += OnTick;
+            KeyDown += OnKeyDown;
             Aborted += (sender, args) => Hide();
         }
 
@@ -58,6 +63,12 @@ namespace BawsaqOffline
                 if (!Initialize())
                     return;
 
+                if (closeRequested)
+                {
+                    closeRequested = false;
+                    Hide();
+                }
+
                 Protagonist protagonist;
                 string reason;
                 if (!StoryRuntime.TryReadStoryPlayer(out protagonist, out reason))
@@ -69,15 +80,32 @@ namespace BawsaqOffline
                 int now = Game.GameTime;
                 if (!StoryRuntime.BrowserOpen())
                 {
-                    PhoneQuoteFrame lastQuote = frame;
-                    HideQuote();
                     // A second browser movie can use shared UI flags. Wait for the game's browser to exit.
-                    if (lastQuote != null && !triedNativePage)
+                    if (browserWasBawsaq)
                     {
-                        triedNativePage = true;
-                        nativePage.Start(lastQuote, now);
+                        browserWasBawsaq = false;
+                        if (frame != null)
+                            nativePage.Start(frame, now);
                     }
-                    nativePage.Tick(now);
+
+                    if (nativePage.IsActive)
+                    {
+                        if (!RefreshQuote(protagonist, now))
+                        {
+                            Hide();
+                            return;
+                        }
+                        nativePage.Tick(frame, now);
+                    }
+
+                    if (nativePage.IsDisplaying)
+                    {
+                        Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, 0);
+                        DrawControls();
+                    }
+                    else if (!nativePage.IsActive)
+                        HideQuote();
+
                     return;
                 }
 
@@ -85,27 +113,13 @@ namespace BawsaqOffline
                 int websiteId = Function.Call<int>(Hash.GET_CURRENT_WEBSITE_ID);
                 if (!PhoneQuoteFrame.ShouldShow(true, true, websiteId))
                 {
+                    browserWasBawsaq = false;
                     HideQuote();
                     return;
                 }
 
-                if (frame == null || unchecked(now - refreshTime) >= 500)
-                {
-                    DateTime time;
-                    if (!StoryRuntime.TryReadClock(out time, out reason))
-                    {
-                        Hide();
-                        return;
-                    }
-
-                    if (feed == null)
-                        feed = NativeQuoteFeed.Open(dataDirectory);
-                    feed.Observe(time);
-                    frame = PhoneQuoteFrame.Read(feed);
-                    refreshTime = now;
-                }
-
-                if (frame != null)
+                browserWasBawsaq = RefreshQuote(protagonist, now);
+                if (browserWasBawsaq)
                 {
                     // The original browser draws its fullscreen movie on lower script graphics layers.
                     Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 7);
@@ -130,6 +144,65 @@ namespace BawsaqOffline
             }
         }
 
+        private bool RefreshQuote(Protagonist player, int now)
+        {
+            if (frame != null && unchecked(now - refreshTime) < 500)
+                return true;
+
+            DateTime time;
+            string reason;
+            if (!StoryRuntime.TryReadClock(out time, out reason))
+            {
+                Hide();
+                return false;
+            }
+
+            if (feed == null)
+                feed = NativeQuoteFeed.Open(dataDirectory);
+            long slot = time.Ticks / QuoteSeries.TicksPerSlot;
+            int? cash = StoryRuntime.ReadCash(player);
+            if (frame == null || observedSlot != slot || frame.StoryCash != cash)
+            {
+                feed.Observe(time);
+                frame = PhoneQuoteFrame.Read(feed, selectedCompany, cash);
+                observedSlot = slot;
+            }
+            refreshTime = now;
+            return frame != null;
+        }
+
+        private void OnKeyDown(object sender, KeyEventArgs args)
+        {
+            if (!nativePage.IsDisplaying)
+                return;
+
+            int step;
+            switch (args.KeyCode)
+            {
+                case Keys.Escape:
+                case Keys.Back:
+                    closeRequested = true;
+                    return;
+                case Keys.Left:
+                    step = -1;
+                    break;
+                case Keys.Right:
+                    step = 1;
+                    break;
+                case Keys.PageUp:
+                    step = -5;
+                    break;
+                case Keys.PageDown:
+                    step = 5;
+                    break;
+                default:
+                    return;
+            }
+
+            selectedCompany = PhoneQuoteFrame.StepCompany(selectedCompany, step);
+            frame = null;
+        }
+
         private void RecordMovieResult(string result)
         {
             Trace.TraceInformation("BAWSAQ phone preview: " + result);
@@ -149,6 +222,7 @@ namespace BawsaqOffline
 
         private void Hide()
         {
+            browserWasBawsaq = false;
             HideQuote();
             nativePage.Dispose();
         }
@@ -168,8 +242,8 @@ namespace BawsaqOffline
             const float left = .675f;
             const float top = .65f;
             Box(left, top, .29f, .255f, PanelColor);
-            Text("BAWSAQ local quote preview", left + .015f, top + .014f, .30f, ChartColor);
-            Text("AMU  Ammu-Nation", left + .015f, top + .048f, .29f, Color.White);
+            Text("Close browser to view the local market", left + .015f, top + .014f, .27f, ChartColor);
+            Text(view.DisplayTicker + "  " + view.Company.Name, left + .015f, top + .048f, .29f, Color.White);
             Text((view.Cents / 100m).ToString("C2", CurrencyCulture), left + .015f, top + .081f, .43f, Color.White);
 
             float high = view.Samples[0];
@@ -190,6 +264,15 @@ namespace BawsaqOffline
 
             Text("Oldest", left + .015f, bottom + .006f, .23f, Color.LightGray);
             Text("Latest", left + .225f, bottom + .006f, .23f, Color.LightGray);
+        }
+
+        private void DrawControls()
+        {
+            Box(.20f, .942f, .60f, .041f, PanelColor);
+            string position = (selectedCompany + 1).ToString(CultureInfo.InvariantCulture) + " / " +
+                Companies.All.Count.ToString(CultureInfo.InvariantCulture);
+            Text(position + "   Left/Right  Browse   PgUp/PgDn  Skip five   Backspace  Close",
+                .22f, .953f, .30f, Color.White);
         }
 
         private static void Text(string text, float x, float y, float size, Color color)

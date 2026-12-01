@@ -486,13 +486,18 @@ internal static class Program
         True(!PhoneQuoteFrame.ShouldShow(true, true, 0), "Unknown route enabled preview.");
         True(!PhoneQuoteFrame.ShouldShow(false, true, 4), "A blocked session enabled preview.");
         True(!PhoneQuoteFrame.ShouldShow(true, false, 4), "A closed browser enabled preview.");
+        Equal(38, PhoneQuoteFrame.StepCompany(0, -1));
+        Equal(0, PhoneQuoteFrame.StepCompany(38, 1));
+        Equal(4, PhoneQuoteFrame.StepCompany(38, 5));
+        Equal(34, PhoneQuoteFrame.StepCompany(0, -5));
 
         InDirectory(path =>
         {
             using (var feed = NativeQuoteFeed.Open(path))
             {
-                var opening = PhoneQuoteFrame.Read(feed);
+                var opening = PhoneQuoteFrame.Read(feed, 0, 1234567);
                 Equal(78148, opening.Cents);
+                Equal(1234567, opening.StoryCash.Value);
                 Equal(5, opening.Samples.Length);
                 Equal(0, opening.RecordedSamples);
                 True(opening.High >= opening.Average && opening.Average >= opening.Low,
@@ -504,12 +509,20 @@ internal static class Program
                 Equal(-13, (int)Math.Floor((double)PhoneQuoteFrame.MovieMoney(-13) * 100d));
                 for (int company = 0; company < Companies.All.Count; company++)
                 {
+                    var companyFrame = PhoneQuoteFrame.Read(feed, company, null);
+                    Equal(Companies.All[company], companyFrame.Company);
+                    Equal(5, companyFrame.Samples.Length);
+                    Equal(Companies.All[company].Ticker == "BF" ? "BFA" : Companies.All[company].Ticker,
+                        companyFrame.DisplayTicker);
+                    True(!companyFrame.StoryCash.HasValue, "Unavailable cash was replaced with a fictional balance.");
                     int highest = NativeQuoteMarket.ForCompany(company).MaximumCents;
                     Equal(highest, (int)Math.Floor((double)PhoneQuoteFrame.MovieMoney(highest) * 100d));
                 }
                 feed.Observe(Midnight);
                 feed.Observe(Midnight.AddHours(24));
-                var updated = PhoneQuoteFrame.Read(feed);
+                Equal(null, PhoneQuoteFrame.Read(feed, -1, null));
+                Equal(null, PhoneQuoteFrame.Read(feed, Companies.All.Count, null));
+                var updated = PhoneQuoteFrame.Read(feed, 0, 1234567);
                 True(updated.Cents != opening.Cents, "The preview continued showing the opening quote.");
                 Equal(3, updated.RecordedSamples);
                 for (int age = 0; age < 3; age++)

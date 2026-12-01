@@ -39,7 +39,7 @@ The installed Script Hook V is `3725.0.1013.20` and the installed ScriptHookVDot
 3. Gate the adapter on the exact build and a loaded single-player session before opening the feed or changing any game state. Close the feed and release any game-side registrations on shutdown or state changes. Build locally and stage the adapter in the project build folder for a controlled test.
 4. On a backed-up Story Mode save, buy one share with native cash, confirm the holding survives save reload and a full restart, then sell it and check the cash credit. Check one Lester mission's price movement, verify that LCN still behaves normally, and exercise unsupported build and session states in standalone tests.
 
-### Read-only phone preview
+### Local stock-detail browser
 
 Build the proof of concept against the installed Enhanced scripting assembly.
 
@@ -47,11 +47,11 @@ Build the proof of concept against the installed Enhanced scripting assembly.
 .\build.ps1 -ShvdnReference '..\ScriptHookVDotNet3.dll' -BuildPhonePreview
 ```
 
-The build stages `BawsaqOffline.PhonePreview.dll` and its opt-in INI in `build\phone-preview\`. With the game closed, these are the two preview files that go in the configured `scripts` folder. Start Story Mode and open the original BAWSAQ link from the in-game phone. The preview reads the native website ID and draws an Ammu-Nation quote and five local chart samples beside the game page. It uses the game clock and saves its own preview state without requiring input. It hides when leaving BAWSAQ, pausing, switching characters, or changing session. [Exact-build BAWSAQ and LCN dispatch](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L541090-L541128)
+The build stages `BawsaqOffline.PhonePreview.dll` and its opt-in INI in `build\phone-preview\`. With GTA closed, deploy those two files to the configured `scripts` folder. In Story Mode, open the original BAWSAQ link from the phone and close the browser directly from that page. The local browser opens once the game's browser script exits. [Exact-build BAWSAQ and LCN dispatch](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L541090-L541128)
 
-The original stock-detail artwork returned no standalone handle in the first test. The next test loads it through a separate instance of the installed browser movie. Visit BAWSAQ in Story Mode, then close the browser directly from that page. The test starts after the native browser script exits, accepts only a BAWSAQ page, and supplies one local quote and chart. The test has no input handler and releases the movie after eight seconds or as soon as the native browser reopens. `%LOCALAPPDATA%\BawsaqOffline\phone-preview\stock-page-render.txt` records how far it got. [Stock-detail presentation and chart calls](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L554456-L554629)
+Use Left and Right to browse all 39 companies, Page Up and Page Down to skip five, and Backspace or Escape to close. The adapter loads Rockstar's original BAWSAQ stock-detail artwork in the installed browser movie and supplies local quotes, chart samples, and summary values from the quote provider. The My Cash header reads the active protagonist's Story Mode balance. The adapter releases the movie when the original browser reopens, Story Mode ends, or the player closes the local browser. `%LOCALAPPDATA%\BawsaqOffline\phone-preview\stock-page-render.txt` records the most recent renderer result. [Stock-detail presentation and chart calls](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c#L554456-L554629)
 
-Native trading and the original browser route are still open milestones. To remove the preview, close GTA and move its DLL and INI out of `scripts`.
+The local browser is read-only. Native trade and portfolio updates still need a verified offline transaction interface. Applying the game's mission modifiers to local quotes also needs a verified game-side interface. To remove the local browser, close GTA and move its DLL and INI out of `scripts`.
 
 ## F10 adapter development test target
 

@@ -6,8 +6,10 @@ namespace BawsaqOffline
     {
         // Enhanced 1.0.1013.20 appinternet dispatches HUD website 4 to BAWSAQ and 7 to LCN.
         private const int BawsaqWebsite = 4;
-        internal const string Ticker = "AMU";
 
+        internal readonly Company Company;
+        internal readonly int? StoryCash;
+        internal string DisplayTicker { get { return Company.Ticker == "BF" ? "BFA" : Company.Ticker; } }
         internal readonly int Cents;
         internal readonly float[] Samples;
         internal readonly int RecordedSamples;
@@ -17,8 +19,10 @@ namespace BawsaqOffline
         internal double Change { get { return Cents / 100d - Average; } }
         internal double ChangePercent { get { return Change / Average * 100d; } }
 
-        private PhoneQuoteFrame(int cents, float[] samples, int recordedSamples)
+        private PhoneQuoteFrame(Company company, int? storyCash, int cents, float[] samples, int recordedSamples)
         {
+            Company = company;
+            StoryCash = storyCash;
             Cents = cents;
             Samples = samples;
             RecordedSamples = recordedSamples;
@@ -42,24 +46,33 @@ namespace BawsaqOffline
             return storyReady && browserOpen && websiteId == BawsaqWebsite;
         }
 
-        internal static PhoneQuoteFrame Read(NativeQuoteFeed feed)
+        internal static int StepCompany(int index, int step)
         {
+            int count = Companies.All.Count;
+            return ((index + step) % count + count) % count;
+        }
+
+        internal static PhoneQuoteFrame Read(NativeQuoteFeed feed, int companyIndex, int? storyCash)
+        {
+            if (companyIndex < 0 || companyIndex >= Companies.All.Count)
+                return null;
+            Company company = Companies.All[companyIndex];
             int cents;
-            if (!feed.TryGetBasePrice(Ticker, out cents))
+            if (!feed.TryGetBasePrice(company.Ticker, out cents))
                 return null;
 
             var samples = new float[NativeQuoteFeed.ChartSampleCount];
             int recordedSamples = 0;
             for (int index = 0; index < samples.Length; index++)
             {
-                if (!feed.TryGetChartSample(Ticker, index, out samples[index]))
+                if (!feed.TryGetChartSample(company.Ticker, index, out samples[index]))
                     return null;
                 DateTime time;
                 int close;
-                if (feed.TryGetClose(Ticker, index, out time, out close))
+                if (feed.TryGetClose(company.Ticker, index, out time, out close))
                     recordedSamples++;
             }
-            return new PhoneQuoteFrame(cents, samples, recordedSamples);
+            return new PhoneQuoteFrame(company, storyCash, cents, samples, recordedSamples);
         }
 
         internal static float MovieMoney(int cents)
