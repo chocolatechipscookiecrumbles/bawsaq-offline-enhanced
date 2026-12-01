@@ -18,7 +18,13 @@ This runs the standalone tests and builds `build\BawsaqOffline.NativeQuotes.dll`
 
 ## Native phone integration
 
-`NativeQuoteFeed` exposes current base quotes and recorded closes in integer cents, keyed by ticker. The eventual adapter owns the feed on the Story Mode script thread and supplies the game clock. `TryGetClose` returns the most recently recorded close at age zero and reports missing samples explicitly. The feed uses a separate `native-quotes.json` snapshot with an exclusive writer lock. It stores the price path and history. The game is intended to own transaction handling, cash, holdings, and story modifiers.
+`NativeQuoteFeed` starts with the 39 prices reported for the April 2026 BAWSAQ listing by Fix BAWSAQ Offline. Its local simulation follows the Legacy mod's drifting price anchors and volatility tiers. It advances on the in-game clock every 30 minutes, caps catch-up at 64 steps, and records closes at 00:00, 08:00, and 16:00. The snapshot is `native-quotes-reference.json` with an exclusive writer lock. Earlier synthetic snapshots have their own filename. [Reference listing and simulation parameters](https://github.com/omesis-sec/fix-bawsaq-mod/blob/bcf3d9e9f8b5f90b0edb6fdf74d1f9d5ff77da63/src/BawsaqOffline.cs#L92-L154)
+
+- `TryGetBasePrice` returns the local base price in cents by ticker. `BF` and `BFA` refer to the same company.
+- `TryGetClose` returns recorded closes in cents and timestamps, with age zero selecting the newest. `TryGetChartSample` returns five dollar-valued samples in chart order, oldest first. Recorded closes progressively replace the baseline samples calculated from the reference listing's opening price and change.
+- `TryGetSummary` accepts the game-calculated display price in cents. It returns high, low, and change from the five-sample average using the Enhanced stock controller's formula. The eventual adapter supplies the game clock on the Story Mode script thread. GTA owns the intended display price, cash, trades, holdings, and mission effects.
+
+Quotes and chart samples also accept the exact build's community stat hashes. The controller uses `SM_PRICE_BFA` for BF, `SM_PRICE_MOL` for Betta, and `SM_PRICE_PKW` for Suburban. [Enhanced community stat names](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/stock_controller.c#L5566-L5722)
 
 The public decompilation for Enhanced `1.0.1013.20` contains the BAWSAQ pages and stock controller. The controller reads community prices and chart samples before applying the game's own price calculation. The provider library has no game dependency and cannot open the phone page on its own. A Story Mode adapter that passes these quotes and samples into the original pages through an offline route is still unverified. [Exact-build phone script](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c) · [Exact-build stock controller](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/stock_controller.c)
 
@@ -63,16 +69,14 @@ The trading balance starts at $10,000 per protagonist and stays within the excha
 - [Enhanced native reference](https://github.com/alloc8or/gta5-nativedb-data/blob/master/natives_gen9.json) and [SHVDN Enhanced source](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced) for the game adapter.
 - [Enhanced mission completion counter](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/main/scripts/completionpercentage_controller.c#L31113) and [Hotel mission completion audio](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/main/scripts/assassin_valet.c#L7366) for the independent detector.
 
-## Comparison with Fix BAWSAQ Offline for Legacy
+## Comparison of the archived F10 adapter and Fix BAWSAQ Offline for Legacy
 
-The Nexus description and Enhanced source references were available for this comparison. The Legacy archive was inaccessible, so its implementation and behavior remain author-reported.
+This comparison reflects the archived F10 adapter. The Legacy implementation was cross-checked against its public source. In-game behavior has not been independently tested. [Fix BAWSAQ Offline source](https://github.com/omesis-sec/fix-bawsaq-mod/tree/bcf3d9e9f8b5f90b0edb6fdf74d1f9d5ff77da63)
 
-| Area | Legacy description | This Enhanced project |
+| Area | Legacy implementation | Archived F10 adapter |
 | --- | --- | --- |
 | Companies and timing | 39 companies, updates every 30 in-game minutes, three daily history points | Same roster size and timing |
 | Prices and history | Historical starting quotes, native chart and derived statistics | Synthetic opening quotes, bounded mean reversion and local close history |
 | Trades | Native Story Mode cash and save-owned holdings | Separate per-protagonist trading balances and portfolios, with read-only Story Mode cash displayed |
 | Story events | The game supplies native stock modifiers | Independently modeled BAWSAQ assassination effects, conditional detection and manual fallback |
 | Phone | Native BAWSAQ site via build-specific changes to its sign-in checks | F9 when the in-game browser is open, with F10 available elsewhere in Story Mode |
-
-If the Legacy source becomes available, its license, isolated simulation, chart calculations, data provenance and test vectors are useful review targets. The Enhanced implementation has its own game adapter and storage.

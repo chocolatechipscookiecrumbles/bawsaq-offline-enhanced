@@ -8,7 +8,8 @@ namespace BawsaqOffline
         internal static readonly long LastPossibleSlot = DateTime.MaxValue.Ticks / TicksPerSlot;
         private const int BasisPoints = 10000;
 
-        internal static bool Observe(ref long observedSlot, DateTime gameTime, Action<long> advance)
+        internal static bool Observe(ref long observedSlot, DateTime gameTime, Action<long> advance,
+            int maxCatchUpSteps = MarketRules.MaxCatchUpSteps)
         {
             long slot = gameTime.Ticks / TicksPerSlot;
             if (slot == observedSlot)
@@ -16,7 +17,7 @@ namespace BawsaqOffline
 
             if (observedSlot >= 0 && slot > observedSlot)
             {
-                long first = Math.Max(observedSlot + 1, slot - MarketRules.MaxCatchUpSteps + 1);
+                long first = Math.Max(observedSlot + 1, slot - maxCatchUpSteps + 1);
                 for (long step = first; step <= slot; step++)
                     advance(step);
             }
@@ -32,13 +33,18 @@ namespace BawsaqOffline
                 int previous = offsets[company];
                 int pull = -Math.Sign(previous) * ((Math.Abs(previous) + 9) / 10);
                 int volatility = Companies.All[company].OpeningCents < 2500 ? 85 : 55;
-                randomState ^= randomState << 13;
-                randomState ^= randomState >> 17;
-                randomState ^= randomState << 5;
-                int shock = (int)(randomState % (uint)(2 * volatility + 1)) - volatility;
+                int shock = (int)(NextRandom(ref randomState) % (uint)(2 * volatility + 1)) - volatility;
                 offsets[company] = Math.Max(-MarketRules.BaseBandBasisPoints,
                     Math.Min(MarketRules.BaseBandBasisPoints, previous + pull + shock));
             }
+        }
+
+        internal static uint NextRandom(ref uint randomState)
+        {
+            randomState ^= randomState << 13;
+            randomState ^= randomState >> 17;
+            randomState ^= randomState << 5;
+            return randomState;
         }
 
         internal static int BasePrice(int[] offsets, int company)

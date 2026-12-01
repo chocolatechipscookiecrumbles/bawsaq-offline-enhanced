@@ -16,11 +16,13 @@ $coreSources = @('Market', 'Configuration', 'Persistence') | ForEach-Object {
     Get-ChildItem -LiteralPath (Join-Path $sourceRoot $_) -File -Filter '*.cs' | Select-Object -ExpandProperty FullName
 }
 $coreSources += Join-Path $sourceRoot 'Quotes\QuoteSeries.cs'
-$quoteFeedSource = Join-Path $sourceRoot 'Quotes\NativeQuoteFeed.cs'
+$nativeSources = @('NativeQuoteFeed.cs', 'NativeQuoteMarket.cs', 'EnhancedStockStats.cs') | ForEach-Object {
+    Join-Path $sourceRoot (Join-Path 'Quotes' $_)
+}
 $commonFlags = @('/nologo', '/optimize+', '/warnaserror+', '/reference:System.Runtime.Serialization.dll', '/reference:System.Xml.dll')
 $testExe = Join-Path $outputDirectory 'BawsaqOffline.Tests.exe'
 $testSource = Join-Path $PSScriptRoot 'tests\Program.cs'
-& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources $quoteFeedSource $testSource
+& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources @nativeSources $testSource
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 
 & $testExe

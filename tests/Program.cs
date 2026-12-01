@@ -19,7 +19,8 @@ internal static class Program
         {
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
-            InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory, NativeQuoteSnapshotFailure
+            InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
+            NativeMarketCatchUp, NativeQuoteSnapshotFailure
         };
         int failures = 0;
         foreach (Action test in tests)
@@ -300,69 +301,158 @@ internal static class Program
     {
         InDirectory(path =>
         {
+            const string ticker = "FRT";
+            const float seededClose = 12.2008f;
             int latestPrice;
             DateTime closeTime;
             int cents;
-            using (var fallback = MarketSession.Open(path))
+            float sample;
+            string oldSnapshot = Path.Combine(path, "native-quotes.json");
+            File.WriteAllText(oldSnapshot, "previous synthetic snapshot");
             using (var feed = NativeQuoteFeed.Open(path))
             {
                 DateTime start = Midnight.AddMinutes(-30);
                 DateTime end = Midnight.AddHours(16);
-                fallback.Observe(start);
                 feed.Observe(start);
-                True(!feed.TryGetClose("VAP", 0, out closeTime, out cents), "Returned unrecorded history.");
-                True(fallback.RecordStoryEvent(StoryEvent.Bus), "Could not apply an overlay-only event.");
-                fallback.Observe(end);
-                feed.Observe(end);
+                True(!feed.TryGetClose(ticker, 0, out closeTime, out cents), "Returned unrecorded history.");
 
-                for (int company = 0; company < Companies.All.Count; company++)
+                foreach (Company company in Companies.All)
                 {
-                    True(feed.TryGetBasePrice(Companies.All[company].Ticker, out cents), "Missing base quote.");
-                    Equal(fallback.BasePrice(company), cents);
+                    True(feed.TryGetBasePrice(company.Ticker, out cents), "Missing opening quote.");
+                    True(cents > 0, "Invalid opening quote.");
+                }
+                True(feed.TryGetBasePrice("amu", out cents), "Lookup did not accept lowercase ticker.");
+                Equal(78148, cents);
+                True(feed.TryGetBasePrice("DGP", out cents), "Missing high-priced reference stock.");
+                Equal(375154, cents);
+                True(feed.TryGetBasePrice("BFA", out cents), "Missing Legacy alias for BF.");
+                Equal(21027, cents);
+                True(feed.TryGetBasePrice(ticker, out cents), "Missing Fruit opening quote.");
+                Equal(1231, cents);
+                True(feed.TryGetBasePrice(0x16A5A694u, out cents), "Missing BF stat hash.");
+                Equal(21027, cents);
+                True(feed.TryGetBasePrice(0xE57E6045u, out cents), "Missing Betta stat hash.");
+                Equal(58398, cents);
+                True(feed.TryGetBasePrice(0x2FD3ED4Du, out cents), "Missing Suburban stat hash.");
+                Equal(387809, cents);
+                True(!feed.TryGetBasePrice(0u, out cents), "Accepted an unknown stat hash.");
+
+                for (int index = 0; index < NativeQuoteFeed.ChartSampleCount; index++)
+                {
+                    True(feed.TryGetChartSample(ticker, index, out sample), "Missing initial chart sample.");
+                    Near(seededClose, sample);
                 }
 
-                True(feed.TryGetBasePrice("vap", out latestPrice), "Lookup did not accept lowercase ticker.");
-                True(latestPrice != fallback.Price(Vapid), "Mission modifier leaked into the native feed.");
+                NativeQuoteSummary summary;
+                True(feed.TryGetSummary(ticker, 1231, out summary), "Missing summary.");
+                Near(12.31f, summary.High);
+                Near(seededClose, summary.Low);
+                Near(.1092f, summary.AverageChange);
+                Near(.1092f / seededClose * 100f, summary.AverageChangePercent);
+                True(feed.TryGetSummary(ticker, 1500, out summary), "Rejected game-adjusted price.");
+                Near(15f, summary.High);
+                Near(15f - seededClose, summary.AverageChange);
+                True(feed.TryGetSummary(ticker, 1000, out summary), "Rejected downward game price.");
+                Near(10f, summary.Low);
+                Near(12.31f, summary.High);
+                True(!feed.TryGetSummary(ticker, 0, out summary), "Accepted an invalid game price.");
+
+                feed.Observe(end);
+                True(feed.TryGetBasePrice(ticker, out latestPrice), "Lost quote after advancing.");
                 for (int age = 0; age < 3; age++)
                 {
-                    True(feed.TryGetClose("VAP", age, out closeTime, out cents), "Missing daily close.");
+                    True(feed.TryGetClose(ticker, age, out closeTime, out cents), "Missing daily close.");
                     Equal(end.AddHours(-8 * age), closeTime);
+                    int index = NativeQuoteFeed.ChartSampleCount - 1 - age;
+                    True(feed.TryGetChartSample(ticker, index, out sample), "Missing recorded chart sample.");
+                    Near(cents / 100f, sample);
                     if (age == 0)
                         Equal(latestPrice, cents);
                 }
 
-                True(!feed.TryGetClose("VAP", 3, out closeTime, out cents), "Returned history before first sample.");
-                True(!feed.TryGetClose("VAP", -1, out closeTime, out cents), "Accepted negative history age.");
+                True(feed.TryGetChartSample(ticker, 1, out sample), "Lost older seeded chart sample.");
+                Near(seededClose, sample);
+                True(feed.TryGetChartSample(0xBFA67171u, 4, out sample), "Missing Fruit chart by stat hash.");
+                Near(latestPrice / 100f, sample);
+                True(!feed.TryGetChartSample(0u, 0, out sample), "Returned a chart for an unknown stat hash.");
+                True(!feed.TryGetChartSample(ticker, 5, out sample), "Accepted an out-of-range chart index.");
+                True(!feed.TryGetClose(ticker, 3, out closeTime, out cents), "Returned history before first sample.");
+                True(!feed.TryGetClose(ticker, -1, out closeTime, out cents), "Accepted negative history age.");
                 True(!feed.TryGetBasePrice("LCN", out cents), "Returned a quote for an unknown company.");
                 feed.Observe(end.AddMinutes(29));
                 feed.Observe(end.AddHours(-1));
-                True(feed.TryGetBasePrice("VAP", out cents), "Lost quote after save-clock rewind.");
+                True(feed.TryGetBasePrice(ticker, out cents), "Lost quote after save-clock rewind.");
                 Equal(latestPrice, cents);
             }
 
             using (var feed = NativeQuoteFeed.Open(path))
             {
-                True(feed.TryGetClose("VAP", 0, out closeTime, out cents), "Lost history on reopen.");
+                True(feed.TryGetClose(ticker, 0, out closeTime, out cents), "Lost history on reopen.");
                 Equal(Midnight.AddHours(16), closeTime);
                 Equal(latestPrice, cents);
-                feed.Observe(Midnight.AddYears(1));
-                True(feed.TryGetClose("VAP", MarketRules.HistoryLimit - 1, out closeTime, out cents),
+                for (int day = 1; day <= 31; day++)
+                    feed.Observe(Midnight.AddDays(day));
+                True(feed.TryGetClose(ticker, MarketRules.HistoryLimit - 1, out closeTime, out cents),
                     "Dropped a retained close.");
-                True(!feed.TryGetClose("VAP", MarketRules.HistoryLimit, out closeTime, out cents),
+                True(!feed.TryGetClose(ticker, MarketRules.HistoryLimit, out closeTime, out cents),
                     "Exceeded the history cap.");
             }
 
-            True(File.Exists(Path.Combine(path, "market.json")), "Fallback snapshot missing.");
-            string snapshot = File.ReadAllText(Path.Combine(path, "native-quotes.json"));
+            Equal("previous synthetic snapshot", File.ReadAllText(oldSnapshot));
+            True(!File.Exists(Path.Combine(path, "market.json")), "A trading snapshot was created.");
+            string snapshot = File.ReadAllText(Path.Combine(path, "native-quotes-reference.json"));
             True(!snapshot.Contains("Accounts") && !snapshot.Contains("EventStarts"), "Stored fallback state.");
         });
+    }
+
+    private static void NativeMarketCatchUp()
+    {
+        InDirectory(jumpPath => InDirectory(stepPath =>
+        {
+            DateTime target = Midnight.AddYears(1);
+            using (var jump = NativeQuoteFeed.Open(jumpPath))
+            using (var step = NativeQuoteFeed.Open(stepPath))
+            {
+                jump.Observe(Midnight);
+                jump.Observe(target);
+                step.Observe(target.AddHours(-32));
+                for (int slot = 1; slot <= 64; slot++)
+                    step.Observe(target.AddHours(-32).AddMinutes(slot * 30));
+
+                DateTime time;
+                int cents;
+                True(jump.TryGetClose("BET", 3, out time, out cents), "Missing catch-up close.");
+                Equal(target.AddHours(-24), time);
+                True(!jump.TryGetClose("BET", 4, out time, out cents), "Catch-up exceeded 32 hours.");
+            }
+
+            using (var jump = NativeQuoteFeed.Open(jumpPath))
+            using (var step = NativeQuoteFeed.Open(stepPath))
+            {
+                jump.Observe(target.AddHours(8));
+                step.Observe(target.AddHours(8));
+                bool moved = false;
+                foreach (Company company in Companies.All)
+                {
+                    int catchUpPrice, incrementalPrice;
+                    True(jump.TryGetBasePrice(company.Ticker, out catchUpPrice), "Missing catch-up quote.");
+                    True(step.TryGetBasePrice(company.Ticker, out incrementalPrice), "Missing incremental quote.");
+                    Equal(incrementalPrice, catchUpPrice);
+                    NativeQuoteMarket.Reference entry = NativeQuoteMarket.ForCompany(Companies.IndexOf(company.Ticker));
+                    moved |= catchUpPrice != entry.OpeningCents;
+                    True(catchUpPrice >= entry.MinimumCents && catchUpPrice <= entry.MaximumCents,
+                        "Native quote exceeded its reference bounds.");
+                }
+                True(moved, "Reference quotes did not move.");
+            }
+        }));
     }
 
     private static void NativeQuoteSnapshotFailure()
     {
         InDirectory(path =>
         {
-            string snapshot = Path.Combine(path, "native-quotes.json");
+            string snapshot = Path.Combine(path, "native-quotes-reference.json");
             string staging = snapshot + ".tmp";
             using (var feed = NativeQuoteFeed.Open(path))
             {
@@ -436,5 +526,10 @@ internal static class Program
     {
         if (!result)
             throw new InvalidOperationException(message);
+    }
+
+    private static void Near(float expected, float actual)
+    {
+        True(Math.Abs(expected - actual) <= .00001f, "Expected " + expected + ", got " + actual);
     }
 }
