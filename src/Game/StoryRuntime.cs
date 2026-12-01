@@ -19,6 +19,18 @@ namespace BawsaqOffline
             return ReadNonNegativeStat(CashStats[(int)player]);
         }
 
+        internal static int? ReadStockGlobal(int index)
+        {
+            try
+            {
+                return GlobalVariable.Get(index).Read<int>();
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return null;
+            }
+        }
+
         internal static int? ReadNonNegativeStat(uint stat)
         {
             using (var output = new OutputArgument())

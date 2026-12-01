@@ -20,7 +20,7 @@ internal static class Program
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
-            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview
+            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview, NativeStoryStockReads
         };
         int failures = 0;
         foreach (Action test in tests)
@@ -387,9 +387,13 @@ internal static class Program
 
             using (var feed = NativeQuoteFeed.Open(path))
             {
-                True(feed.TryGetClose(ticker, 0, out closeTime, out cents), "Lost history on reopen.");
-                Equal(Midnight.AddHours(16), closeTime);
-                Equal(latestPrice, cents);
+                for (int age = 0; age < 3; age++)
+                {
+                    True(feed.TryGetClose(ticker, age, out closeTime, out cents), "Lost history on reopen.");
+                    Equal(Midnight.AddHours(16 - 8 * age), closeTime);
+                    if (age == 0)
+                        Equal(latestPrice, cents);
+                }
                 for (int day = 1; day <= 31; day++)
                     feed.Observe(Midnight.AddDays(day));
                 True(feed.TryGetClose(ticker, MarketRules.HistoryLimit - 1, out closeTime, out cents),
@@ -534,6 +538,67 @@ internal static class Program
                 }
             }
         });
+    }
+
+    private static void NativeStoryStockReads()
+    {
+        const int stocks = 57326, stats = 60207, saved = 114931 + 20571;
+        const int bettaRow = 43, bettaStat = 32;
+        const int positivePulse = (1 << 0) | (1 << 4) | (1 << 16);
+        int row = stocks + 1 + bettaRow * 36;
+        var globals = new Dictionary<int, int>
+        {
+            { stocks, 80 }, { stats, 39 }, { row + 8, 1 }, { row + 35, bettaStat },
+            { stats + 1 + bettaStat * 7, unchecked((int)0xE57E6045u) },
+            { saved, 10 }, { saved + 22, 10 }, { saved + 3, bettaRow }, { saved + 25, 12 },
+            { saved + 33, 10 }, { saved + 55, 10 },
+            { saved + 442, 1 }, { saved + 443, 8 }, { saved + 452, 8 }, { saved + 461, 8 },
+            { saved + 444, bettaRow }, { saved + 453, 3 }, { saved + 462, positivePulse }
+        };
+        Func<int, int?> read = index =>
+        {
+            int value;
+            return globals.TryGetValue(index, out value) ? value : 0;
+        };
+        EnhancedStockState state = EnhancedStockState.Read(read, Bet, 0);
+        Equal((int?)12, state.Shares);
+        Equal((float?)1.5f, state.Multiplier);
+        Equal((int?)0, EnhancedStockState.Read(read, Bet, 1).Shares);
+        Equal(null, EnhancedStockState.Read(read, Fruit, 0).Shares);
+
+        InDirectory(path =>
+        {
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                var adjusted = PhoneQuoteFrame.Read(feed, Bet, 10000, state);
+                Equal(87597, adjusted.Cents);
+                int baseCents;
+                True(feed.TryGetBasePrice("BET", out baseCents), "Missing Betta base quote.");
+                Equal(58398, baseCents);
+                Equal((int?)12, adjusted.NativeState.Shares);
+            }
+        });
+
+        globals[saved + 462] &= ~1;
+        Equal((float?)0.5f, EnhancedStockState.Read(read, Bet, 0).Multiplier);
+        globals[saved + 442] = 0;
+        Equal((float?)1f, EnhancedStockState.Read(read, Bet, 0).Multiplier);
+        globals[saved + 443] = 7;
+        state = EnhancedStockState.Read(read, Bet, 0);
+        Equal(null, state.Multiplier);
+        Equal((int?)12, state.Shares);
+        globals[stocks] = 79;
+        Equal(null, EnhancedStockState.Read(read, Bet, 0).Shares);
+
+        const int halfChange = (1 << 0) | (1 << 5) | (1 << 16);
+        Near(1.25f, EnhancedStockState.EventMultiplier(9, halfChange | (1 << 6) | (1 << 8), false));
+        Near(1.25f, EnhancedStockState.EventMultiplier(3, halfChange | (1 << 11) | (1 << 13), false));
+        Near(1f, EnhancedStockState.EventMultiplier(0, halfChange, false));
+        Near(1f, EnhancedStockState.EventMultiplier(9, halfChange | (1 << 1), true));
+        Near(2f, EnhancedStockState.LimitGain(1.5f, 699999999));
+        Near(1.5f, EnhancedStockState.LimitGain(1.5f, 700000000));
+        Near(1.25f, EnhancedStockState.LimitGain(1.5f, 850000000));
+        Near(1f, EnhancedStockState.LimitGain(1.5f, 1000000000));
     }
 
     private static void InDirectory(Action<string> test)

@@ -9,6 +9,7 @@ namespace BawsaqOffline
 
         internal readonly Company Company;
         internal readonly int? StoryCash;
+        internal readonly EnhancedStockState NativeState;
         internal string DisplayTicker { get { return Company.Ticker == "BF" ? "BFA" : Company.Ticker; } }
         internal readonly int Cents;
         internal readonly float[] Samples;
@@ -19,15 +20,17 @@ namespace BawsaqOffline
         internal double Change { get { return Cents / 100d - Average; } }
         internal double ChangePercent { get { return Change / Average * 100d; } }
 
-        private PhoneQuoteFrame(Company company, int? storyCash, int cents, float[] samples, int recordedSamples)
+        private PhoneQuoteFrame(Company company, int? storyCash, EnhancedStockState nativeState,
+            int baseCents, float[] samples, int recordedSamples)
         {
             Company = company;
             StoryCash = storyCash;
-            Cents = cents;
+            NativeState = nativeState;
+            Cents = Math.Max(1, (int)Math.Floor(baseCents * (double)nativeState.Multiplier.GetValueOrDefault(1f)));
             Samples = samples;
             RecordedSamples = recordedSamples;
 
-            double current = cents / 100d;
+            double current = Cents / 100d;
             double total = current;
             High = current;
             Low = current;
@@ -52,7 +55,8 @@ namespace BawsaqOffline
             return ((index + step) % count + count) % count;
         }
 
-        internal static PhoneQuoteFrame Read(NativeQuoteFeed feed, int companyIndex, int? storyCash)
+        internal static PhoneQuoteFrame Read(NativeQuoteFeed feed, int companyIndex, int? storyCash,
+            EnhancedStockState nativeState = default(EnhancedStockState))
         {
             if (companyIndex < 0 || companyIndex >= Companies.All.Count)
                 return null;
@@ -72,7 +76,7 @@ namespace BawsaqOffline
                 if (feed.TryGetClose(company.Ticker, index, out time, out close))
                     recordedSamples++;
             }
-            return new PhoneQuoteFrame(company, storyCash, cents, samples, recordedSamples);
+            return new PhoneQuoteFrame(company, storyCash, nativeState, cents, samples, recordedSamples);
         }
 
         internal static float MovieMoney(int cents)

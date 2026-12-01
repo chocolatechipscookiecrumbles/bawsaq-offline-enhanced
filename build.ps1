@@ -17,7 +17,7 @@ $coreSources = @('Market', 'Configuration', 'Persistence') | ForEach-Object {
     Get-ChildItem -LiteralPath (Join-Path $sourceRoot $_) -File -Filter '*.cs' | Select-Object -ExpandProperty FullName
 }
 $coreSources += Join-Path $sourceRoot 'Quotes\QuoteSeries.cs'
-$nativeSources = @('NativeQuoteFeed.cs', 'NativeQuoteMarket.cs', 'EnhancedStockStats.cs') | ForEach-Object {
+$nativeSources = @('NativeQuoteFeed.cs', 'NativeQuoteMarket.cs', 'EnhancedStockStats.cs', 'EnhancedStockState.cs') | ForEach-Object {
     Join-Path $sourceRoot (Join-Path 'Quotes' $_)
 }
 $commonFlags = @('/nologo', '/optimize+', '/warnaserror+', '/reference:System.Runtime.Serialization.dll', '/reference:System.Xml.dll')

@@ -161,10 +161,12 @@ namespace BawsaqOffline
                 feed = NativeQuoteFeed.Open(dataDirectory);
             long slot = time.Ticks / QuoteSeries.TicksPerSlot;
             int? cash = StoryRuntime.ReadCash(player);
-            if (frame == null || observedSlot != slot || frame.StoryCash != cash)
+            var nativeState = EnhancedStockState.Read(StoryRuntime.ReadStockGlobal, selectedCompany, (int)player);
+            if (frame == null || observedSlot != slot || frame.StoryCash != cash ||
+                frame.NativeState.Shares != nativeState.Shares || frame.NativeState.Multiplier != nativeState.Multiplier)
             {
                 feed.Observe(time);
-                frame = PhoneQuoteFrame.Read(feed, selectedCompany, cash);
+                frame = PhoneQuoteFrame.Read(feed, selectedCompany, cash, nativeState);
                 observedSlot = slot;
             }
             refreshTime = now;

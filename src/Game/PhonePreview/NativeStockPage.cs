@@ -146,7 +146,9 @@ namespace BawsaqOffline
             }
 
             float price = PhoneQuoteFrame.MovieMoney(quote.Cents);
-            if (!TextSlot(0, "Local market") || !TextSlot(4, "Local quote - read only") ||
+            string heading = quote.NativeState.Multiplier.HasValue && quote.NativeState.Multiplier.Value != 1f
+                ? "Local quote - story effect" : "Local quote - read only";
+            if (!TextSlot(0, "Local market") || !TextSlot(4, heading) ||
                 !TextSlot(5, quote.Company.Name) ||
                 !NumberSlot(6, price) || !TextSlot(7, "Recorded samples") ||
                 !NumberSlot(8, quote.RecordedSamples) || !MoneySlot(9, quote.Change) ||
@@ -159,6 +161,14 @@ namespace BawsaqOffline
                 !TextSlot(29, "Average price") || !MoneySlot(30, quote.Average) ||
                 !TextSlot(31, "Avg. change") || !MoneySlot(32, quote.Change) ||
                 !TextSlot(33, "Recorded samples") || !NumberSlot(34, quote.RecordedSamples))
+                return false;
+
+            if (quote.NativeState.Shares.HasValue)
+            {
+                if (!TextSlot(35, "Owned") || !NumberSlot(36, quote.NativeState.Shares.Value))
+                    return false;
+            }
+            else if (!TextSlot(35, string.Empty) || !TextSlot(36, string.Empty))
                 return false;
 
             // The installed stock-detail container uses slot 37 for chart labels and slot 38 for prices.
