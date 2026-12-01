@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization;
 
 namespace BawsaqOffline
@@ -25,7 +26,9 @@ namespace BawsaqOffline
                 snapshot => snapshot.Validate());
             try
             {
-                return new NativeQuoteFeed(store, store.Load());
+                State loaded = store.Load();
+                loaded.NormalizeHistory();
+                return new NativeQuoteFeed(store, loaded);
             }
             catch
             {
@@ -38,11 +41,12 @@ namespace BawsaqOffline
         {
             if (disposed)
                 throw new ObjectDisposedException("NativeQuoteFeed");
-            if (gameTime.Ticks / QuoteSeries.TicksPerSlot == state.ObservedSlot)
+            long slot = gameTime.Ticks / QuoteSeries.TicksPerSlot;
+            if (slot == state.ObservedSlot)
                 return;
 
             State next = state.Copy();
-            QuoteSeries.Observe(ref next.ObservedSlot, gameTime, next.Advance, NativeQuoteMarket.MaxCatchUpSteps);
+            next.Observe(gameTime, slot);
             store.Save(next);
             state = next;
         }
@@ -73,10 +77,11 @@ namespace BawsaqOffline
             gameTime = default(DateTime);
             cents = 0;
             int company = NativeQuoteMarket.CompanyIndex(ticker);
-            if (company < 0 || age < 0 || age >= state.Closes.Count)
+            int count = state.VisibleCloseCount;
+            if (company < 0 || age < 0 || age >= count)
                 return false;
 
-            Close close = state.Closes[state.Closes.Count - 1 - age];
+            Close close = state.Closes[count - 1 - age];
             gameTime = new DateTime(close.Slot * QuoteSeries.TicksPerSlot);
             cents = close.Prices[company];
             return true;
@@ -105,7 +110,7 @@ namespace BawsaqOffline
 
         private float ChartSample(int company, int index)
         {
-            int close = state.Closes.Count - ChartSampleCount + index;
+            int close = state.VisibleCloseCount - ChartSampleCount + index;
             return close >= 0 ? state.Closes[close].Prices[company] / 100f :
                 NativeQuoteMarket.ForCompany(company).SeededClose;
         }
@@ -150,14 +155,28 @@ namespace BawsaqOffline
         }
 
         [DataContract]
+        private sealed class QuoteCheckpoint
+        {
+            [DataMember(IsRequired = true)] public long Slot;
+            [DataMember(IsRequired = true)] public uint RandomState;
+            [DataMember(IsRequired = true)] public int[] Prices;
+            [DataMember(IsRequired = true)] public float[] Anchors;
+        }
+
+        [DataContract]
         private sealed class State
         {
+            private const int CheckpointLimit = 2 * 24 * 2 + 1;
+
             [DataMember(IsRequired = true)] public int Version = 1;
             [DataMember(IsRequired = true)] public long ObservedSlot = -1;
             [DataMember(IsRequired = true)] public uint RandomState = MarketRules.InitialSeed;
             [DataMember(IsRequired = true)] public int[] Prices;
             [DataMember(IsRequired = true)] public float[] Anchors;
             [DataMember(IsRequired = true)] public List<Close> Closes = new List<Close>();
+            [DataMember(EmitDefaultValue = false)] public List<QuoteCheckpoint> Checkpoints;
+
+            public int VisibleCloseCount { get { return Closes.FindLastIndex(close => close.Slot <= ObservedSlot) + 1; } }
 
             public static State Create()
             {
@@ -178,35 +197,110 @@ namespace BawsaqOffline
                 copy.Prices = (int[])Prices.Clone();
                 copy.Anchors = (float[])Anchors.Clone();
                 copy.Closes = new List<Close>(Closes);
+                copy.Checkpoints = new List<QuoteCheckpoint>(Checkpoints);
                 return copy;
             }
 
-            public void Advance(long slot)
+            public void NormalizeHistory()
             {
+                if (Checkpoints != null)
+                    return;
+                Checkpoints = new List<QuoteCheckpoint>();
+                // Older snapshots appended a second closing price when the clock repeated.
+                Closes = Closes.Where(close => close.Slot <= ObservedSlot)
+                    .GroupBy(close => close.Slot).Select(group => group.Last())
+                    .OrderBy(close => close.Slot).ToList();
+            }
+
+            public void Observe(DateTime gameTime, long slot)
+            {
+                Remember(ObservedSlot);
+                if (Restore(slot))
+                {
+                    ObservedSlot = slot;
+                    return;
+                }
+
+                if (slot < ObservedSlot)
+                {
+                    // An older slot without a saved quote starts from the current base prices.
+                    Checkpoints.Clear();
+                    Closes.RemoveAll(close => close.Slot > slot);
+                }
+
+                QuoteSeries.Observe(ref ObservedSlot, gameTime, Advance, NativeQuoteMarket.MaxCatchUpSteps);
+                Remember(slot);
+            }
+
+            private bool Restore(long slot)
+            {
+                QuoteCheckpoint point = Checkpoints.Find(candidate => candidate.Slot == slot);
+                if (point == null)
+                    return false;
+                Prices = (int[])point.Prices.Clone();
+                Anchors = (float[])point.Anchors.Clone();
+                RandomState = point.RandomState;
+                return true;
+            }
+
+            private void Remember(long slot)
+            {
+                if (slot < 0)
+                    return;
+
+                long newestSlot = Checkpoints.Count == 0 ? slot : Math.Max(slot, Checkpoints[Checkpoints.Count - 1].Slot);
+                long oldestSlot = newestSlot - CheckpointLimit + 1;
+                if (slot < oldestSlot)
+                    return;
+                int index = Checkpoints.FindIndex(point => point.Slot >= slot);
+                if (index >= 0 && Checkpoints[index].Slot == slot)
+                    return;
+                Checkpoints.Insert(index < 0 ? Checkpoints.Count : index, new QuoteCheckpoint
+                {
+                    Slot = slot, RandomState = RandomState, Prices = (int[])Prices.Clone(), Anchors = (float[])Anchors.Clone()
+                });
+                Checkpoints.RemoveAll(point => point.Slot < oldestSlot);
+            }
+
+            private void Advance(long slot)
+            {
+                if (Restore(slot))
+                    return;
+
                 for (int company = 0; company < Prices.Length; company++)
                     NativeQuoteMarket.Advance(company, ref Prices[company], ref Anchors[company], ref RandomState);
+                Remember(slot);
                 if (slot % MarketRules.HistoryEverySteps != 0)
                     return;
 
-                if (Closes.Count == MarketRules.HistoryLimit)
+                int index = Closes.FindLastIndex(close => close.Slot <= slot) + 1;
+                if (index > 0 && Closes[index - 1].Slot == slot)
+                    Closes[index - 1] = new Close { Slot = slot, Prices = (int[])Prices.Clone() };
+                else
+                    Closes.Insert(index, new Close { Slot = slot, Prices = (int[])Prices.Clone() });
+                if (Closes.Count > MarketRules.HistoryLimit)
                     Closes.RemoveAt(0);
-                Closes.Add(new Close { Slot = slot, Prices = (int[])Prices.Clone() });
             }
 
             public void Validate()
             {
                 if (Version != 1 || ObservedSlot < -1 || ObservedSlot > QuoteSeries.LastPossibleSlot ||
-                    RandomState == 0 || Prices == null || Prices.Length != Companies.All.Count ||
-                    Anchors == null || Anchors.Length != Companies.All.Count ||
-                    Closes == null || Closes.Count > MarketRules.HistoryLimit)
+                    RandomState == 0 || Closes == null || Closes.Count > MarketRules.HistoryLimit ||
+                    (Checkpoints != null && Checkpoints.Count > CheckpointLimit))
                     throw new InvalidDataException("Invalid native quote snapshot.");
 
-                for (int company = 0; company < Prices.Length; company++)
+                ValidatePrices(Prices, Anchors);
+                if (Checkpoints != null)
                 {
-                    NativeQuoteMarket.Reference entry = NativeQuoteMarket.ForCompany(company);
-                    if (Prices[company] < entry.MinimumCents || Prices[company] > entry.MaximumCents ||
-                        !(Anchors[company] >= entry.MinimumAnchor && Anchors[company] <= entry.MaximumAnchor))
-                        throw new InvalidDataException("Invalid native quote price or anchor.");
+                    long previousSlot = -1;
+                    foreach (QuoteCheckpoint point in Checkpoints)
+                    {
+                        if (point == null || point.Slot <= previousSlot || point.Slot > QuoteSeries.LastPossibleSlot ||
+                            point.RandomState == 0)
+                            throw new InvalidDataException("Invalid recent quote checkpoint.");
+                        ValidatePrices(point.Prices, point.Anchors);
+                        previousSlot = point.Slot;
+                    }
                 }
 
                 foreach (Close close in Closes)
@@ -222,6 +316,20 @@ namespace BawsaqOffline
                         if (close.Prices[company] < entry.MinimumCents || close.Prices[company] > entry.MaximumCents)
                             throw new InvalidDataException("Native close outside its base band.");
                     }
+                }
+            }
+
+            private static void ValidatePrices(int[] prices, float[] anchors)
+            {
+                if (prices == null || prices.Length != Companies.All.Count ||
+                    anchors == null || anchors.Length != Companies.All.Count)
+                    throw new InvalidDataException("Invalid native quote arrays.");
+                for (int company = 0; company < prices.Length; company++)
+                {
+                    NativeQuoteMarket.Reference entry = NativeQuoteMarket.ForCompany(company);
+                    if (prices[company] < entry.MinimumCents || prices[company] > entry.MaximumCents ||
+                        !(anchors[company] >= entry.MinimumAnchor && anchors[company] <= entry.MaximumAnchor))
+                        throw new InvalidDataException("Invalid native quote price or anchor.");
                 }
             }
         }

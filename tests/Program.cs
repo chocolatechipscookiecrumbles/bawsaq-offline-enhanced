@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -20,7 +21,8 @@ internal static class Program
             CompanyRoster, PriceBoundsAndReversion, TradingAndBalanceLimits, CloseScheduleAndClockRewind,
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
-            NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview, NativeStoryStockReads, NativeStoryEventQuotes,
+            NativeMarketCatchUp, NativeQuoteSaveReload, NativeLegacyQuoteHistory, NativeQuoteSnapshotFailure,
+            NativePhonePreview, NativeStoryStockReads, NativeStoryEventQuotes,
             NativeStoryStockOrders, NativeStoryStockRollback, ShareQuantityHoldAndLimits
         };
         int failures = 0;
@@ -382,7 +384,10 @@ internal static class Program
                 True(!feed.TryGetBasePrice("LCN", out cents), "Returned a quote for an unknown company.");
                 feed.Observe(end.AddMinutes(29));
                 feed.Observe(end.AddHours(-1));
-                True(feed.TryGetBasePrice(ticker, out cents), "Lost quote after save-clock rewind.");
+                True(feed.TryGetClose(ticker, 0, out closeTime, out cents), "Lost a close after save-clock rewind.");
+                Equal(end.AddHours(-8), closeTime);
+                feed.Observe(end);
+                True(feed.TryGetBasePrice(ticker, out cents), "Lost quote after returning to a known slot.");
                 Equal(latestPrice, cents);
             }
 
@@ -451,6 +456,95 @@ internal static class Program
                 True(moved, "Reference quotes did not move.");
             }
         }));
+    }
+
+    private static void NativeQuoteSaveReload()
+    {
+        InDirectory(path =>
+        {
+            DateTime firstSave = Midnight.AddHours(7.5);
+            DateTime secondSave = firstSave.AddHours(40);
+            const string stock = "BET";
+            int firstPrice, secondPrice;
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                feed.Observe(Midnight.AddMinutes(-30));
+                feed.Observe(firstSave);
+                True(feed.TryGetBasePrice(stock, out firstPrice), "Missing first-save price.");
+                for (DateTime time = firstSave.AddHours(8); time <= secondSave; time = time.AddHours(8))
+                    feed.Observe(time);
+                True(feed.TryGetBasePrice(stock, out secondPrice), "Missing later-save price.");
+                True(firstPrice != secondPrice, "Fixture did not move the stock.");
+            }
+
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                int cents;
+                DateTime closeTime;
+                for (int reload = 0; reload < 3; reload++)
+                {
+                    feed.Observe(firstSave);
+                    True(feed.TryGetBasePrice(stock, out cents), "Missing reloaded earlier quote.");
+                    Equal(firstPrice, cents);
+                    True(feed.TryGetClose(stock, 0, out closeTime, out cents), "Missing earlier close.");
+                    Equal(Midnight, closeTime);
+
+                    feed.Observe(secondSave);
+                    True(feed.TryGetBasePrice(stock, out cents), "Missing reloaded later quote.");
+                    Equal(secondPrice, cents);
+                    for (int age = 0; age < 6; age++)
+                    {
+                        True(feed.TryGetClose(stock, age, out closeTime, out cents), "Missing recorded close.");
+                        Equal(Midnight.AddHours(40 - 8 * age), closeTime);
+                    }
+                    True(!feed.TryGetClose(stock, 6, out closeTime, out cents), "A replay duplicated a close.");
+                }
+
+                feed.Observe(Midnight.AddDays(-3));
+                True(!feed.TryGetClose(stock, 0, out closeTime, out cents), "A far rewind exposed future closes.");
+                True(feed.TryGetBasePrice(stock, out cents), "An unobserved older slot lost its quote.");
+                Equal(secondPrice, cents);
+            }
+        });
+    }
+
+    private static void NativeLegacyQuoteHistory()
+    {
+        InDirectory(path =>
+        {
+            long midnightSlot = Midnight.Ticks / QuoteSeries.TicksPerSlot;
+            long morningSlot = midnightSlot + MarketRules.HistoryEverySteps;
+            var prices = new int[Companies.All.Count];
+            var anchors = new string[prices.Length];
+            for (int company = 0; company < prices.Length; company++)
+            {
+                NativeQuoteMarket.Reference reference = NativeQuoteMarket.ForCompany(company);
+                prices[company] = reference.OpeningCents;
+                anchors[company] = reference.OpeningDollars.ToString("R", CultureInfo.InvariantCulture);
+            }
+            string opening = string.Join(",", prices);
+            prices[Bet] += 50;
+            string repeated = string.Join(",", prices);
+            string json = "{\"Version\":1,\"ObservedSlot\":" + midnightSlot +
+                ",\"RandomState\":1,\"Prices\":[" + repeated + "],\"Anchors\":[" + string.Join(",", anchors) +
+                "],\"Closes\":[{\"Slot\":" + midnightSlot + ",\"Prices\":[" + opening +
+                "]},{\"Slot\":" + morningSlot + ",\"Prices\":[" + opening +
+                "]},{\"Slot\":" + midnightSlot + ",\"Prices\":[" + repeated + "]}]}";
+            File.WriteAllText(Path.Combine(path, "native-quotes-reference.json"), json);
+
+            using (var feed = NativeQuoteFeed.Open(path))
+            {
+                DateTime closeTime;
+                int cents;
+                True(feed.TryGetClose("BET", 0, out closeTime, out cents), "Lost the legacy close.");
+                Equal(Midnight, closeTime);
+                Equal(prices[Bet], cents);
+                True(!feed.TryGetClose("BET", 1, out closeTime, out cents), "A legacy close was duplicated.");
+                feed.Observe(Midnight.AddHours(8));
+                True(feed.TryGetClose("BET", 0, out closeTime, out cents), "The migrated feed missed its next close.");
+                Equal(Midnight.AddHours(8), closeTime);
+            }
+        });
     }
 
     private static void NativeQuoteSnapshotFailure()
