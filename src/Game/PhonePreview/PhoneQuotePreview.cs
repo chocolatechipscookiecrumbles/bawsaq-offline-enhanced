@@ -23,6 +23,7 @@ namespace BawsaqOffline
         private readonly NativeStockPage nativePage;
         private readonly StoryStockTrade trade = new StoryStockTrade(StoryRuntime.ReadStockGlobal,
             StoryRuntime.WriteStockGlobal, player => StoryRuntime.ReadCash((Protagonist)player), StoryRuntime.WriteCash);
+        private readonly ShareQuantityInput quantityInput = new ShareQuantityInput();
         private string dataDirectory;
         private bool initialized;
         private bool enabled;
@@ -31,6 +32,7 @@ namespace BawsaqOffline
         private bool confirmRequested;
         private bool portfolioRequested;
         private int selectedCompany;
+        private bool buying = true;
         private int quantity = 1;
         private int clockRefreshTime;
         private int quoteRefreshTime;
@@ -46,6 +48,7 @@ namespace BawsaqOffline
             nativePage = new NativeStockPage(RecordMovieResult);
             Tick += OnTick;
             KeyDown += OnKeyDown;
+            KeyUp += OnKeyUp;
             Aborted += (sender, args) => Hide();
         }
 
@@ -114,8 +117,7 @@ namespace BawsaqOffline
                         {
                             portfolioRequested = false;
                             portfolio = null;
-                            quantity = 1;
-                            CancelOrder();
+                            ResetQuantity();
                         }
                         if (!RefreshQuote(protagonist, now))
                         {
@@ -138,6 +140,7 @@ namespace BawsaqOffline
 
                         if (frame == null && !RefreshQuote(protagonist, now))
                             return;
+                        AdjustQuantity(nativePage.TradingEnabled ? quantityInput.Repeat(Environment.TickCount) : 0);
                         nativePage.Tick(frame, now);
                     }
 
@@ -253,10 +256,11 @@ namespace BawsaqOffline
                 case Keys.Down:
                     if (!nativePage.TradingEnabled)
                         return;
+                    int direction = args.KeyCode == Keys.Up ? 1 : -1;
                     int increment = args.Control ? 100 : args.Shift ? 10 : 1;
-                    quantity = (int)Math.Max(1L, Math.Min(int.MaxValue,
-                        quantity + (args.KeyCode == Keys.Up ? (long)increment : -increment)));
-                    CancelOrder();
+                    int delta = quantityInput.Press(direction, increment, Environment.TickCount);
+                    if (delta != 0)
+                        AdjustQuantity(delta);
                     return;
                 case Keys.Left:
                     step = -1;
@@ -274,7 +278,7 @@ namespace BawsaqOffline
                     return;
             }
 
-            CancelOrder();
+            ResetQuantity();
             if (portfolio == null)
                 selectedCompany = PhoneQuoteFrame.StepCompany(selectedCompany, step);
             else
@@ -285,9 +289,48 @@ namespace BawsaqOffline
             frame = null;
         }
 
+        private void OnKeyUp(object sender, KeyEventArgs args)
+        {
+            if (args.KeyCode == Keys.Up)
+                quantityInput.Release(1);
+            else if (args.KeyCode == Keys.Down)
+                quantityInput.Release(-1);
+        }
+
+        private int QuantityLimit()
+        {
+            if (frame == null || !frame.CanTrade)
+                return 0;
+            int owned = frame.NativeState.Shares.Value;
+            return buying ? StockOrder.MaxBuyShares(frame.StoryCash.Value, frame.Cents, owned) : owned;
+        }
+
+        private void AdjustQuantity(int delta)
+        {
+            int adjusted = ShareQuantityInput.Limit(quantity, delta, QuantityLimit());
+            if (quantity != adjusted)
+            {
+                quantity = adjusted;
+                // Refreshing a cap can change the quantity without user input.
+                if (pendingOrder.HasValue)
+                    CancelOrder();
+                else if (delta != 0)
+                    tradeMessage = null;
+            }
+        }
+
+        private void ResetQuantity()
+        {
+            buying = true;
+            quantity = 1;
+            quantityInput.Stop();
+            CancelOrder();
+        }
+
         private void PreviewOrder(bool buy)
         {
             CancelOrder();
+            quantityInput.Stop();
             if (!nativePage.TradingEnabled)
             {
                 tradeMessage = "Trading is disabled for this session.";
@@ -299,13 +342,17 @@ namespace BawsaqOffline
                 return;
             }
 
+            buying = buy;
+            AdjustQuantity(0);
+            if (quantity == 0)
+            {
+                tradeMessage = buy ? "You cannot afford one share." : "You do not own any shares.";
+                return;
+            }
+
             var order = new StockOrder(selectedCompany, (int)framePlayer, quantity, frame.Cents, buy,
                 frame.StoryCash.Value, frame.NativeState.Shares.Value);
-            if (buy && order.CashDollars > order.ExpectedCash)
-                tradeMessage = "Insufficient Story Mode cash.";
-            else if (!buy && order.Shares > order.ExpectedShares)
-                tradeMessage = "You do not own that many shares.";
-            else if (order.CashDollars < 1 || order.CashDollars > int.MaxValue)
+            if (order.CashDollars < 1 || order.CashDollars > int.MaxValue)
                 tradeMessage = "This total is outside the game's cash range.";
             else
             {
@@ -398,6 +445,7 @@ namespace BawsaqOffline
             if (!portfolio.Contains(selectedCompany))
             {
                 selectedCompany = portfolio[0];
+                ResetQuantity();
                 frame = null;
             }
         }
@@ -424,8 +472,7 @@ namespace BawsaqOffline
             browserWasBawsaq = false;
             portfolioRequested = false;
             portfolio = null;
-            quantity = 1;
-            CancelOrder();
+            ResetQuantity();
             frame = null;
             nativePage.Dispose();
         }
@@ -479,7 +526,9 @@ namespace BawsaqOffline
                 "   Left/Right Browse   PgUp/PgDn Skip five   P Market/Portfolio   Backspace Close",
                 .16f, .92f, .29f, Color.White);
             string controls = nativePage.TradingEnabled
-                ? "Quantity " + quantity + "   Up/Down Adjust   B Buy   S Sell   Enter Confirm" : "Read-only quotes";
+                ? (buying ? "Buy " : "Sell ") + quantity.ToString("N0", CurrencyCulture) + " / " +
+                    QuantityLimit().ToString("N0", CurrencyCulture) + " shares   Hold Up/Down   B Buy   S Sell"
+                : "Read-only quotes";
             Text(tradeMessage ?? controls, .16f, .953f, .29f, ChartColor);
         }
 

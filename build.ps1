@@ -25,7 +25,8 @@ $testExe = Join-Path $outputDirectory 'BawsaqOffline.Tests.exe'
 $testSource = Join-Path $PSScriptRoot 'tests\Program.cs'
 $previewRoot = Join-Path $sourceRoot 'Game\PhonePreview'
 $previewFrame = Join-Path $previewRoot 'PhoneQuoteFrame.cs'
-& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources @nativeSources $previewFrame $testSource
+$quantityInput = Join-Path $previewRoot 'ShareQuantityInput.cs'
+& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources @nativeSources $previewFrame $quantityInput $testSource
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 
 & $testExe
@@ -52,6 +53,7 @@ if ($BuildPhonePreview) {
         (Join-Path $previewRoot 'PhoneQuotePreview.cs')
         (Join-Path $previewRoot 'NativeStockPage.cs')
         $previewFrame
+        $quantityInput
     )
     $previewDll = Join-Path $previewDirectory 'BawsaqOffline.PhonePreview.dll'
     & $compiler @commonFlags /define:TRACE /target:library "/out:$previewDll" "/reference:$reference" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll @quoteSources @previewSources

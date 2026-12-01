@@ -27,6 +27,14 @@ namespace BawsaqOffline
 
         internal long TotalCents { get { return (long)PriceCents * Shares; } }
         internal long CashDollars { get { return (TotalCents + (Buy ? 99L : 0L)) / 100L; } }
+
+        internal static int MaxBuyShares(int cash, int priceCents, int owned)
+        {
+            if (cash <= 0 || priceCents <= 0 || owned < 0)
+                return 0;
+            // Rounding the total up to dollars still permits any cent total up to cash * 100.
+            return (int)Math.Min((long)cash * 100 / priceCents, int.MaxValue - owned);
+        }
     }
 
     // The caller holds the current Story Mode script tick for the entire operation.

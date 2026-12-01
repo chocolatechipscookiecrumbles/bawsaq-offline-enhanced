@@ -21,7 +21,7 @@ internal static class Program
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
             NativeMarketCatchUp, NativeQuoteSnapshotFailure, NativePhonePreview, NativeStoryStockReads, NativeStoryEventQuotes,
-            NativeStoryStockOrders, NativeStoryStockRollback
+            NativeStoryStockOrders, NativeStoryStockRollback, ShareQuantityHoldAndLimits
         };
         int failures = 0;
         foreach (Action test in tests)
@@ -770,6 +770,47 @@ internal static class Program
         Equal(StockTradeResult.RollbackFailed, adapter.Execute(buy, () => true));
         Equal(1000, globals[cashCache]);
         Equal(0, globals[saved + 23]);
+    }
+
+    private static void ShareQuantityHoldAndLimits()
+    {
+        var input = new ShareQuantityInput();
+        Equal(1, input.Press(1, 1, 0));
+        Equal(0, input.Press(1, 1, 180));
+        Equal(0, input.Repeat(319));
+        Equal(1, input.Repeat(320));
+        Equal(0, input.Repeat(404));
+        Equal(5, input.Repeat(550));
+        Equal(25, input.Repeat(1000));
+        Equal(100, input.Repeat(1600));
+        Equal(500, input.Repeat(2500));
+        input.Release(1);
+        Equal(0, input.Repeat(3000));
+        Equal(-10, input.Press(-1, 10, 3000));
+        Equal(-10, input.Repeat(3320));
+        Equal(-500, input.Repeat(5500));
+        input.Stop();
+        Equal(0, input.Repeat(6000));
+
+        int start = int.MaxValue - 100;
+        Equal(1, input.Press(1, 1, start));
+        Equal(0, input.Repeat(unchecked(start + 319)));
+        Equal(1, input.Repeat(unchecked(start + 320)));
+
+        int affordable = StockOrder.MaxBuyShares(3, 101, 0);
+        Equal(2, affordable);
+        Equal(3L, new StockOrder(Bet, 0, affordable, 101, true, 3, 0).CashDollars);
+        Equal(4L, new StockOrder(Bet, 0, affordable + 1, 101, true, 3, 0).CashDollars);
+        Equal(1, StockOrder.MaxBuyShares(1000, 58398, 0));
+        Equal(0, StockOrder.MaxBuyShares(583, 58398, 0));
+        Equal(1, StockOrder.MaxBuyShares(int.MaxValue, 1, int.MaxValue - 1));
+        Equal(0, StockOrder.MaxBuyShares(0, 1, 0));
+        Equal(affordable, ShareQuantityInput.Limit(1, 500, affordable));
+        Equal(1, ShareQuantityInput.Limit(2, -500, affordable));
+        Equal(0, ShareQuantityInput.Limit(1, 500, 0));
+        Equal(1, ShareQuantityInput.Limit(2, 0, 1));
+        Equal(int.MaxValue, ShareQuantityInput.Limit(int.MaxValue, 500, int.MaxValue));
+        Equal(9, ShareQuantityInput.Limit(1, 500, 9));
     }
 
     private static void InDirectory(Action<string> test)
