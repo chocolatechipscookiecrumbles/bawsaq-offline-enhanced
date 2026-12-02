@@ -28,7 +28,8 @@ $previewFrame = Join-Path $previewRoot 'PhoneQuoteFrame.cs'
 $quantityInput = Join-Path $previewRoot 'ShareQuantityInput.cs'
 $browserHandoff = Join-Path $previewRoot 'BawsaqLinkHandoff.cs'
 $browserControls = Join-Path $previewRoot 'StockBrowserControls.cs'
-& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources @nativeSources $previewFrame $quantityInput $browserHandoff $browserControls $testSource
+$inputRelease = Join-Path $previewRoot 'MarketInputRelease.cs'
+& $compiler @commonFlags /target:exe "/out:$testExe" @coreSources @nativeSources $previewFrame $quantityInput $browserHandoff $browserControls $inputRelease $testSource
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
 
 & $testExe
@@ -58,6 +59,7 @@ if ($BuildPhonePreview) {
         $quantityInput
         $browserHandoff
         $browserControls
+        $inputRelease
     )
     $previewDll = Join-Path $previewDirectory 'BawsaqOffline.PhonePreview.dll'
     & $compiler @commonFlags /define:TRACE /target:library "/out:$previewDll" "/reference:$reference" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll @quoteSources @previewSources

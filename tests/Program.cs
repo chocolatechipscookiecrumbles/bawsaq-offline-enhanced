@@ -22,7 +22,8 @@ internal static class Program
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
             NativeMarketCatchUp, NativeQuoteSaveReload, NativeLegacyQuoteHistory, NativeQuoteSnapshotFailure,
-            NativePhonePreview, NativePhoneLink, NativeBrowserMouseTargets, NativeStoryStockReads, NativeStoryEventQuotes,
+            NativePhonePreview, NativePhoneLink, NativeBrowserMouseTargets, NativeMarketInputRelease,
+            NativeStoryStockReads, NativeStoryEventQuotes,
             NativeStoryStockOrders, NativeStoryStockRollback, ShareQuantityHoldAndLimits
         };
         int failures = 0;
@@ -644,33 +645,52 @@ internal static class Program
 
         var link = new BawsaqLinkHandoff();
         True(!link.BrowserClosed(), "Opened the local market with no BAWSAQ visit.");
-        True(!link.ObservePage(true, true, 1000), "Tried closing a page that just appeared.");
-        True(!link.ObservePage(true, true, 1119), "Tried closing an unsettled page.");
-        True(link.ObservePage(true, true, 1120), "A settled maintenance page skipped automatic close.");
+        True(link.ObservePage(true, true), "A recognized BAWSAQ link skipped immediate automatic close.");
         link.MarkCloseRequested(1120);
-        True(!link.ObservePage(true, true, 1121), "The same visit requested a second close.");
-        True(!link.ObservePage(false, false, 1130), "A transition to a blank page requested a close.");
+        True(!link.ObservePage(true, true), "The same visit requested a second close.");
+        True(!link.ObservePage(false, false), "A transition to a blank page requested a close.");
         True(link.BrowserClosed(), "Native browser cleanup dropped the pending handoff.");
         True(!link.BrowserClosed(), "Opened the local market twice for the same visit.");
 
-        True(!link.ObservePage(true, false, 2000), "Disabled automatic close made a request.");
-        True(!link.ObservePage(true, false, 2200), "Disabled automatic close made a delayed request.");
+        True(!link.ObservePage(true, false), "Disabled automatic close made a request.");
+        True(!link.ObservePage(true, false), "Disabled automatic close made a delayed request.");
         True(link.BrowserClosed(), "Disabling automatic close broke the manual shortcut.");
 
-        link.ObservePage(true, true, 3000);
-        link.ObservePage(false, false, 3100);
+        link.ObservePage(true, false);
+        link.ObservePage(false, false);
         True(!link.BrowserClosed(), "Navigating away opened the offline market.");
 
-        link.ObservePage(true, true, 4000);
-        True(link.ObservePage(true, true, 4120), "Could not rearm after leaving maintenance.");
+        True(link.ObservePage(true, true), "Could not rearm after leaving maintenance.");
         link.MarkCloseRequested(4120);
         True(!link.ExpireCloseRequest(5619), "Close request expired too early.");
         True(link.ExpireCloseRequest(5620), "Close request did not expire.");
-        True(!link.ObservePage(true, true, 5621), "An expired close request retried itself.");
+        True(!link.ObservePage(true, true), "An expired close request retried itself.");
         True(link.BrowserClosed(), "A timed-out request broke the manual shortcut.");
-        link.ObservePage(true, false, 6000);
+        link.ObservePage(true, false);
         link.Reset();
         True(!link.BrowserClosed(), "A session reset left a pending handoff.");
+    }
+
+    private static void NativeMarketInputRelease()
+    {
+        var release = new MarketInputRelease();
+        True(!release.IsActive, "Input was blocked before the market closed.");
+        release.Begin();
+        for (int frame = 0; frame < 180; frame++)
+        {
+            release.Observe(true);
+            True(release.IsActive, "A held close click leaked back to gameplay.");
+        }
+        release.Observe(false);
+        True(release.IsActive, "The button-release frame reached gameplay.");
+        release.Observe(true);
+        release.Observe(false);
+        True(release.IsActive, "A second press did not reset the release delay.");
+        release.Observe(false);
+        True(!release.IsActive, "Gameplay input stayed blocked after both neutral frames.");
+        release.Begin();
+        release.Reset();
+        True(!release.IsActive, "Input stayed blocked after a Story Mode session reset.");
     }
 
     private static void NativeBrowserMouseTargets()

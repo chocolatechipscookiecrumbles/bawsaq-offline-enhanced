@@ -31,6 +31,7 @@ namespace BawsaqOffline
             StoryRuntime.WriteStockGlobal, player => StoryRuntime.ReadCash((Protagonist)player), StoryRuntime.WriteCash);
         private readonly ShareQuantityInput quantityInput = new ShareQuantityInput();
         private readonly BawsaqLinkHandoff phoneLink = new BawsaqLinkHandoff();
+        private readonly MarketInputRelease inputRelease = new MarketInputRelease();
         private string dataDirectory;
         private bool initialized;
         private bool enabled;
@@ -89,17 +90,20 @@ namespace BawsaqOffline
                 if (!Initialize())
                     return;
 
-                if (closeRequested)
-                {
-                    closeRequested = false;
-                    CloseMarket();
-                }
-
                 Protagonist protagonist;
                 string reason;
                 if (!StoryRuntime.TryReadStoryPlayer(out protagonist, out reason))
                 {
                     Hide();
+                    return;
+                }
+
+                if (closeRequested)
+                    CloseFromInput();
+                if (inputRelease.IsActive)
+                {
+                    CaptureMarketInput();
+                    inputRelease.Observe(IsCloseInputHeld());
                     return;
                 }
 
@@ -113,11 +117,26 @@ namespace BawsaqOffline
                 if (!StoryRuntime.BrowserOpen())
                 {
                     // Both browser instances can use shared UI flags. Wait for appinternet to finish.
-                    if (phoneLink.BrowserClosed() && RefreshQuote(protagonist, now))
-                        nativePage.Start(frame, now);
+                    if (phoneLink.BrowserClosed())
+                    {
+                        if (RefreshQuote(protagonist, now))
+                            nativePage.Start(frame, now);
+                        if (!nativePage.IsActive)
+                        {
+                            CaptureMarketInput();
+                            inputRelease.Begin();
+                        }
+                    }
 
                     if (nativePage.IsActive)
                     {
+                        CaptureMarketInput();
+                        if (EscapePressed())
+                        {
+                            CloseFromInput();
+                            return;
+                        }
+
                         if (framePlayer != protagonist)
                         {
                             portfolioRequested = false;
@@ -172,7 +191,8 @@ namespace BawsaqOffline
         private void ObserveBrowser(Protagonist player, int now)
         {
             int website = Function.Call<int>(Hash.GET_CURRENT_WEBSITE_ID);
-            bool maintenance = website == 4 &&
+            bool bawsaqLink = website == BawsaqLinkHandoff.WebsiteId;
+            bool maintenance = bawsaqLink &&
                 BawsaqLinkHandoff.IsMaintenancePage(website, Function.Call<int>(Hash.GET_CURRENT_WEBPAGE_ID));
             if (phoneLink.ExpireCloseRequest(now))
             {
@@ -180,22 +200,19 @@ namespace BawsaqOffline
                 RecordMovieResult("Automatic handoff timed out. The regular browser close can still open the local market.");
             }
 
-            bool mayRequest = automaticPhoneLink && maintenance && !Function.Call<bool>(Hash.IS_WARNING_MESSAGE_ACTIVE);
-            bool request = phoneLink.ObservePage(maintenance, mayRequest, now);
-            if (!maintenance)
-            {
-                if (phoneLink.CloseRequested)
-                    DrawHandoff();
-                else
-                    frame = null;
-                return;
-            }
-
+            bool mayRequest = automaticPhoneLink && bawsaqLink && !Function.Call<bool>(Hash.IS_WARNING_MESSAGE_ACTIVE);
+            bool request = phoneLink.ObservePage(maintenance || mayRequest, mayRequest);
             if (request && StoryRuntime.SetStoryBrowserCloseRequest(true))
                 phoneLink.MarkCloseRequested(now);
-            if (phoneLink.CloseRequested || (mayRequest && !phoneLink.Attempted))
+            if (phoneLink.CloseRequested)
             {
+                CaptureMarketInput();
                 DrawHandoff();
+                return;
+            }
+            if (!maintenance)
+            {
+                frame = null;
                 return;
             }
             if (!RefreshQuote(player, now))
@@ -217,7 +234,7 @@ namespace BawsaqOffline
             Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 7);
             try
             {
-                Box(0f, 0f, 1f, 1f, BrowserBackground);
+                DrawLoading();
             }
             finally
             {
@@ -227,12 +244,16 @@ namespace BawsaqOffline
 
         private void DrawMarket(int now)
         {
-            Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, 0);
-            Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, FrontendControls);
             Box(0f, 0f, 1f, 1f, BrowserBackground);
             nativePage.Tick(frame, now);
             if (!nativePage.IsDisplaying)
+            {
+                if (nativePage.IsActive)
+                    ButtonText("Opening BAWSAQ...", .5f, .48f, Color.White);
+                else
+                    inputRelease.Begin();
                 return;
+            }
 
             Function.Call(Hash.SET_MOUSE_CURSOR_THIS_FRAME);
             BrowserAction hover = StockBrowserControls.Hit(
@@ -250,6 +271,44 @@ namespace BawsaqOffline
             {
                 Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 0);
             }
+        }
+
+        private static void DrawLoading()
+        {
+            Box(0f, 0f, 1f, 1f, BrowserBackground);
+            ButtonText("Opening BAWSAQ...", .5f, .48f, Color.White);
+        }
+
+        private static void CaptureMarketInput()
+        {
+            Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, 0);
+            Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, FrontendControls);
+            Function.Call(Hash.DISABLE_PLAYER_FIRING, Function.Call<int>(Hash.PLAYER_ID), true);
+        }
+
+        private static bool EscapePressed()
+        {
+            return Game.IsKeyPressed(Keys.Escape) || Game.IsKeyPressed(Keys.Back) ||
+                Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, 0, (int)Control.FrontendPauseAlternate) ||
+                Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, FrontendControls, (int)Control.FrontendPauseAlternate) ||
+                Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, FrontendControls, (int)Control.FrontendCancel);
+        }
+
+        private static bool IsCloseInputHeld()
+        {
+            return Game.IsKeyPressed(Keys.Escape) || Game.IsKeyPressed(Keys.Back) ||
+                ControlHeld(FrontendControls, Control.CursorAccept) ||
+                ControlHeld(0, Control.CursorAccept) ||
+                ControlHeld(FrontendControls, Control.FrontendCancel) ||
+                ControlHeld(0, Control.FrontendPauseAlternate) ||
+                ControlHeld(FrontendControls, Control.FrontendPauseAlternate) ||
+                ControlHeld(0, Control.Attack) || ControlHeld(0, Control.Attack2) ||
+                ControlHeld(0, Control.VehicleAttack) || ControlHeld(0, Control.VehicleAttack2);
+        }
+
+        private static bool ControlHeld(int group, Control control)
+        {
+            return Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, group, (int)control);
         }
 
         private bool ObserveMarket(int now, bool force = false)
@@ -613,9 +672,17 @@ namespace BawsaqOffline
             nativePage.Dispose();
         }
 
+        private void CloseFromInput()
+        {
+            closeRequested = false;
+            CloseMarket();
+            inputRelease.Begin();
+        }
+
         private void Hide()
         {
             CloseMarket();
+            inputRelease.Reset();
             if (feed != null)
             {
                 feed.Dispose();

@@ -2,37 +2,31 @@ namespace BawsaqOffline
 {
     internal sealed class BawsaqLinkHandoff
     {
-        private const int SettleMs = 120;
+        internal const int WebsiteId = 4;
         private const int CloseTimeoutMs = 1500;
-        private bool sawMaintenance;
+        private bool sawBawsaq;
         private bool attempted;
-        private int firstSeen;
         private int requestedAt;
 
         internal bool CloseRequested { get; private set; }
-        internal bool Attempted { get { return attempted; } }
 
         internal static bool IsMaintenancePage(int websiteId, int pageId)
         {
             // Enhanced 1.0.1013.20 HUD IDs for the BAWSAQ maintenance page.
-            return websiteId == 4 && pageId == 15;
+            return websiteId == WebsiteId && pageId == 15;
         }
 
-        internal bool ObservePage(bool maintenance, bool mayRequestClose, int now)
+        internal bool ObservePage(bool bawsaqRoute, bool mayRequestClose)
         {
-            if (!maintenance)
+            if (!bawsaqRoute)
             {
                 if (!CloseRequested)
                     Reset();
                 return false;
             }
 
-            if (!sawMaintenance)
-            {
-                sawMaintenance = true;
-                firstSeen = now;
-            }
-            if (!mayRequestClose || attempted || unchecked(now - firstSeen) < SettleMs)
+            sawBawsaq = true;
+            if (!mayRequestClose || attempted)
                 return false;
 
             attempted = true;
@@ -55,14 +49,14 @@ namespace BawsaqOffline
 
         internal bool BrowserClosed()
         {
-            bool openMarket = sawMaintenance;
+            bool openMarket = sawBawsaq;
             Reset();
             return openMarket;
         }
 
         internal void Reset()
         {
-            sawMaintenance = false;
+            sawBawsaq = false;
             attempted = false;
             CloseRequested = false;
         }

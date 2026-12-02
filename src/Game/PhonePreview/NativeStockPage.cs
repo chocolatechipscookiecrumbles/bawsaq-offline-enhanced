@@ -41,7 +41,6 @@ namespace BawsaqOffline
             quote = snapshot;
             phase = Phase.BrowserLoading;
             phaseStarted = now;
-            report("The original browser parent allocated a handle after the phone browser closed.");
         }
 
         internal void Tick(PhoneQuoteFrame snapshot, int now)
@@ -66,7 +65,6 @@ namespace BawsaqOffline
                         End();
                         phase = Phase.PageLoading;
                         phaseStarted = now;
-                        report("The browser accepted a request for the installed stock-detail artwork.");
                     }
                     else if (elapsed >= LoadTimeoutMs)
                         Finish("The original browser parent did not load before the timeout.");
@@ -115,6 +113,7 @@ namespace BawsaqOffline
                         }
                         phase = Phase.Displaying;
                         phaseStarted = now;
+                        Render();
                         report("The browser reported BAWSAQ and accepted the local quote and chart calls.");
                     }
                     else if (elapsed >= LoadTimeoutMs)
@@ -131,10 +130,15 @@ namespace BawsaqOffline
                             return;
                         }
                     }
-                    Function.Call(Hash.DRAW_SCALEFORM_MOVIE, movie.Handle, .5f, .452f, .904f, .904f,
-                        255, 255, 255, 255, 0);
+                    Render();
                     break;
             }
+        }
+
+        private void Render()
+        {
+            Function.Call(Hash.DRAW_SCALEFORM_MOVIE, movie.Handle, .5f, .452f, .904f, .904f,
+                255, 255, 255, 255, 0);
         }
 
         private bool Populate()
