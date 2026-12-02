@@ -10,6 +10,7 @@ namespace BawsaqOffline
         private int requestedAt;
 
         internal bool CloseRequested { get; private set; }
+        internal bool Attempted { get { return attempted; } }
 
         internal static bool IsMaintenancePage(int websiteId, int pageId)
         {

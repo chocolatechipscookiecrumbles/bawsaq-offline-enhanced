@@ -22,7 +22,7 @@ internal static class Program
             SleepAndCatchUpLimit, MissionMovements, StoryMissionDetection, SnapshotRoundTrip, FailedSaveKeepsTradeUncommitted,
             InvalidSnapshotAndConcurrentOpen, BuildAndSessionSafety, NativeQuotesAndHistory,
             NativeMarketCatchUp, NativeQuoteSaveReload, NativeLegacyQuoteHistory, NativeQuoteSnapshotFailure,
-            NativePhonePreview, NativePhoneLink, NativeStoryStockReads, NativeStoryEventQuotes,
+            NativePhonePreview, NativePhoneLink, NativeBrowserMouseTargets, NativeStoryStockReads, NativeStoryEventQuotes,
             NativeStoryStockOrders, NativeStoryStockRollback, ShareQuantityHoldAndLimits
         };
         int failures = 0;
@@ -671,6 +671,25 @@ internal static class Program
         link.ObservePage(true, false, 6000);
         link.Reset();
         True(!link.BrowserClosed(), "A session reset left a pending handoff.");
+    }
+
+    private static void NativeBrowserMouseTargets()
+    {
+        float y = BrowserButton.Top + BrowserButton.Height / 2;
+        float previousRight = 0;
+        foreach (BrowserButton button in StockBrowserControls.Buttons)
+        {
+            True(button.Left >= previousRight && button.Left + button.Width <= 1f, "Overlapping browser controls.");
+            Equal(button.Action, StockBrowserControls.Hit(button.Left + button.Width / 2, y));
+            Equal(BrowserAction.None, StockBrowserControls.Hit(button.Left, BrowserButton.Top - .01f));
+            previousRight = button.Left + button.Width;
+        }
+        Equal(BrowserAction.None, StockBrowserControls.Hit(.8f, y));
+        Equal(BrowserAction.None, StockBrowserControls.Hit(float.NaN, y));
+        Equal(BrowserAction.None, StockBrowserControls.Hit(.7f, 1f));
+        Equal(-1, StockBrowserControls.QuantityDirection(BrowserAction.Fewer));
+        Equal(1, StockBrowserControls.QuantityDirection(BrowserAction.More));
+        Equal(0, StockBrowserControls.QuantityDirection(BrowserAction.Confirm));
     }
 
     private static void NativeStoryStockReads()

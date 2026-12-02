@@ -131,7 +131,7 @@ namespace BawsaqOffline
                             return;
                         }
                     }
-                    Function.Call(Hash.DRAW_SCALEFORM_MOVIE, movie.Handle, .5f, .47f, .94f, .94f,
+                    Function.Call(Hash.DRAW_SCALEFORM_MOVIE, movie.Handle, .5f, .452f, .904f, .904f,
                         255, 255, 255, 255, 0);
                     break;
             }
@@ -147,7 +147,6 @@ namespace BawsaqOffline
             }
 
             float price = PhoneQuoteFrame.MovieMoney(quote.Cents);
-            bool canTrade = TradingEnabled && quote.CanTrade;
             float? storyEffect = quote.NativeState.Multiplier;
             string heading = !storyEffect.HasValue ? "Story effect unavailable" : storyEffect.Value == 1f
                 ? "Local quote" : "Story effect x" + storyEffect.Value.ToString("0.00", CultureInfo.InvariantCulture);
@@ -158,8 +157,8 @@ namespace BawsaqOffline
                 !NumberSlot(6, price) || !TextSlot(7, "Recorded samples") ||
                 !NumberSlot(8, quote.RecordedSamples) || !MoneySlot(9, quote.Change) ||
                 !TextSlot(10, quote.DisplayTicker) || !TextSlot(11, chartCaption) ||
-                !TextSlot(17, canTrade ? "Buy [B]" : "Read only") ||
-                !TextSlot(18, canTrade && quote.NativeState.Shares.Value > 0 ? "Sell [S]" : string.Empty) ||
+                !TextSlot(17, TradingEnabled && quote.CanTrade ? "Trade below" : "Read only") ||
+                !TextSlot(18, string.Empty) ||
                 !NumberSlot(22, (float)quote.ChangePercent) ||
                 !TextSlot(23, "High") || !MoneySlot(24, quote.High) ||
                 !TextSlot(25, "Low") || !MoneySlot(26, quote.Low) ||

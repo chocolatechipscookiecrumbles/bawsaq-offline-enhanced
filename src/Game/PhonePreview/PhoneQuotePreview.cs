@@ -8,15 +8,21 @@ using System.Windows.Forms;
 using GTA;
 using GTA.Native;
 using GTA.UI;
+using Control = GTA.Control;
 
 namespace BawsaqOffline
 {
     public sealed class PhoneQuotePreview : Script
     {
         private const int RefreshIntervalMs = 500;
+        private const int FrontendControls = 2;
         private static readonly CultureInfo CurrencyCulture = CultureInfo.GetCultureInfo("en-US");
         private static readonly Color ChartColor = Color.FromArgb(255, 113, 210, 174);
         private static readonly Color PanelColor = Color.FromArgb(242, 21, 33, 38);
+        private static readonly Color BrowserBackground = Color.FromArgb(255, 25, 30, 24);
+        private static readonly Color ButtonBackground = Color.FromArgb(255, 54, 65, 46);
+        private static readonly Color HoverBackground = Color.FromArgb(255, 74, 93, 59);
+        private static readonly Color DisabledText = Color.FromArgb(255, 151, 158, 143);
 
         private NativeQuoteFeed feed;
         private PhoneQuoteFrame frame;
@@ -35,6 +41,7 @@ namespace BawsaqOffline
         private int selectedCompany;
         private bool buying = true;
         private int quantity = 1;
+        private int mouseQuantityDirection;
         private int clockRefreshTime;
         private int quoteRefreshTime;
         private long marketSlot;
@@ -138,16 +145,10 @@ namespace BawsaqOffline
 
                         if (frame == null && !RefreshQuote(protagonist, now))
                             return;
-                        AdjustQuantity(nativePage.TradingEnabled ? quantityInput.Repeat(Environment.TickCount) : 0);
-                        nativePage.Tick(frame, now);
+                        AdjustQuantity(0);
+                        DrawMarket(now);
                     }
-
-                    if (nativePage.IsDisplaying)
-                    {
-                        Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, 0);
-                        DrawControls();
-                    }
-                    else if (!nativePage.IsActive)
+                    else
                         frame = null;
 
                     return;
@@ -183,25 +184,67 @@ namespace BawsaqOffline
             bool request = phoneLink.ObservePage(maintenance, mayRequest, now);
             if (!maintenance)
             {
-                if (!phoneLink.CloseRequested)
+                if (phoneLink.CloseRequested)
+                    DrawHandoff();
+                else
                     frame = null;
                 return;
             }
-            if (!RefreshQuote(player, now))
-                return;
 
             if (request && StoryRuntime.SetStoryBrowserCloseRequest(true))
-            {
                 phoneLink.MarkCloseRequested(now);
+            if (phoneLink.CloseRequested || (mayRequest && !phoneLink.Attempted))
+            {
+                DrawHandoff();
                 return;
             }
-            if (phoneLink.CloseRequested)
+            if (!RefreshQuote(player, now))
                 return;
 
             Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 7);
             try
             {
                 Draw(frame);
+            }
+            finally
+            {
+                Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 0);
+            }
+        }
+
+        private static void DrawHandoff()
+        {
+            Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 7);
+            try
+            {
+                Box(0f, 0f, 1f, 1f, BrowserBackground);
+            }
+            finally
+            {
+                Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 0);
+            }
+        }
+
+        private void DrawMarket(int now)
+        {
+            Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, 0);
+            Function.Call(Hash.DISABLE_ALL_CONTROL_ACTIONS, FrontendControls);
+            Box(0f, 0f, 1f, 1f, BrowserBackground);
+            nativePage.Tick(frame, now);
+            if (!nativePage.IsDisplaying)
+                return;
+
+            Function.Call(Hash.SET_MOUSE_CURSOR_THIS_FRAME);
+            BrowserAction hover = StockBrowserControls.Hit(
+                Function.Call<float>(Hash.GET_DISABLED_CONTROL_NORMAL, FrontendControls, (int)Control.CursorX),
+                Function.Call<float>(Hash.GET_DISABLED_CONTROL_NORMAL, FrontendControls, (int)Control.CursorY));
+            Function.Call(Hash.SET_SCRIPT_GFX_DRAW_ORDER, 7);
+            try
+            {
+                DrawControls(hover);
+                HandleMouse(hover);
+                if (nativePage.TradingEnabled && frame != null && !closeRequested && !confirmRequested)
+                    AdjustQuantity(quantityInput.Repeat(Environment.TickCount));
             }
             finally
             {
@@ -296,6 +339,11 @@ namespace BawsaqOffline
                     return;
             }
 
+            Navigate(step);
+        }
+
+        private void Navigate(int step)
+        {
             ResetQuantity();
             if (portfolio == null)
                 selectedCompany = PhoneQuoteFrame.StepCompany(selectedCompany, step);
@@ -305,6 +353,75 @@ namespace BawsaqOffline
                 selectedCompany = portfolio[((slot + step) % portfolio.Count + portfolio.Count) % portfolio.Count];
             }
             frame = null;
+        }
+
+        private bool CanUse(BrowserAction action)
+        {
+            switch (action)
+            {
+                case BrowserAction.None:
+                    return false;
+                case BrowserAction.Market:
+                    return portfolio != null;
+                case BrowserAction.Portfolio:
+                    return portfolio == null;
+                case BrowserAction.Fewer:
+                    return nativePage.TradingEnabled && quantity > 1;
+                case BrowserAction.More:
+                    return nativePage.TradingEnabled && quantity < QuantityLimit();
+                case BrowserAction.Buy:
+                    return nativePage.TradingEnabled && frame.CanTrade &&
+                        StockOrder.MaxBuyShares(frame.StoryCash.Value, frame.Cents, frame.NativeState.Shares.Value) > 0;
+                case BrowserAction.Sell:
+                    return nativePage.TradingEnabled && frame.CanTrade && frame.NativeState.Shares.Value > 0;
+                case BrowserAction.Confirm:
+                    return pendingOrder.HasValue;
+                default:
+                    return true;
+            }
+        }
+
+        private void HandleMouse(BrowserAction action)
+        {
+            const int accept = (int)Control.CursorAccept;
+            int direction = StockBrowserControls.QuantityDirection(action);
+            if (mouseQuantityDirection != 0 &&
+                (mouseQuantityDirection != direction ||
+                    !Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, FrontendControls, accept)))
+            {
+                quantityInput.Release(mouseQuantityDirection);
+                mouseQuantityDirection = 0;
+            }
+            if (!CanUse(action) ||
+                !Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, FrontendControls, accept))
+                return;
+
+            switch (action)
+            {
+                case BrowserAction.Previous:
+                case BrowserAction.Next:
+                    Navigate(action == BrowserAction.Next ? 1 : -1);
+                    break;
+                case BrowserAction.Market:
+                case BrowserAction.Portfolio:
+                    portfolioRequested = true;
+                    break;
+                case BrowserAction.Fewer:
+                case BrowserAction.More:
+                    mouseQuantityDirection = direction;
+                    AdjustQuantity(quantityInput.Press(direction, 1, Environment.TickCount));
+                    break;
+                case BrowserAction.Buy:
+                case BrowserAction.Sell:
+                    PreviewOrder(action == BrowserAction.Buy);
+                    break;
+                case BrowserAction.Confirm:
+                    confirmRequested = true;
+                    break;
+                case BrowserAction.Close:
+                    closeRequested = true;
+                    break;
+            }
         }
 
         private void OnKeyUp(object sender, KeyEventArgs args)
@@ -341,6 +458,7 @@ namespace BawsaqOffline
         {
             buying = true;
             quantity = 1;
+            mouseQuantityDirection = 0;
             quantityInput.Stop();
             CancelOrder();
         }
@@ -376,7 +494,7 @@ namespace BawsaqOffline
             {
                 pendingOrder = order;
                 tradeMessage = (buy ? "Buy " : "Sell ") + order.Shares + " " + frame.DisplayTicker + " for " +
-                    order.CashDollars.ToString("C0", CurrencyCulture) + "   Enter confirms";
+                    order.CashDollars.ToString("C0", CurrencyCulture) + "   Confirm to place order";
             }
         }
 
@@ -534,20 +652,38 @@ namespace BawsaqOffline
             Text("Latest", left + .225f, bottom + .006f, .23f, Color.LightGray);
         }
 
-        private void DrawControls()
+        private void DrawControls(BrowserAction hover)
         {
-            Box(.14f, .91f, .72f, .076f, PanelColor);
+            foreach (BrowserButton button in StockBrowserControls.Buttons)
+            {
+                bool enabled = CanUse(button.Action);
+                Box(button.Left, BrowserButton.Top, button.Width, BrowserButton.Height,
+                    enabled && button.Action == hover ? HoverBackground : ButtonBackground);
+                ButtonText(button.Label, button.Left + button.Width / 2, BrowserButton.Top + .007f,
+                    enabled ? Color.White : DisabledText);
+            }
             int shown = portfolio == null ? selectedCompany + 1 : portfolio.IndexOf(selectedCompany) + 1;
             int count = portfolio == null ? Companies.All.Count : portfolio.Count;
-            string section = portfolio == null ? "Market" : "Portfolio";
-            Text(section + " " + shown + " / " + count +
-                "   Left/Right Browse   PgUp/PgDn Skip five   P Market/Portfolio   Backspace Close",
-                .16f, .92f, .29f, Color.White);
-            string controls = nativePage.TradingEnabled
+            ButtonText(shown + " / " + count, .813f, BrowserButton.Top + .007f, Color.White);
+            string quantityLabel = nativePage.TradingEnabled
                 ? (buying ? "Buy " : "Sell ") + quantity.ToString("N0", CurrencyCulture) + " / " +
-                    QuantityLimit().ToString("N0", CurrencyCulture) + " shares   Hold Up/Down   B Buy   S Sell"
+                    QuantityLimit().ToString("N0", CurrencyCulture)
                 : "Read-only quotes";
-            Text(tradeMessage ?? controls, .16f, .953f, .29f, ChartColor);
+            ButtonText(quantityLabel, .424f, BrowserButton.Top + .007f, Color.White);
+            if (!string.IsNullOrEmpty(tradeMessage))
+                Text(tradeMessage, .042f, .962f, .30f, ChartColor);
+        }
+
+        private static void ButtonText(string text, float x, float y, Color color)
+        {
+            Function.Call(Hash.SET_TEXT_FONT, 0);
+            Function.Call(Hash.SET_TEXT_SCALE, 0f, .32f);
+            Function.Call(Hash.SET_TEXT_COLOUR, color.R, color.G, color.B, color.A);
+            Function.Call(Hash.SET_TEXT_CENTRE, true);
+            Function.Call(Hash.BEGIN_TEXT_COMMAND_DISPLAY_TEXT, "STRING");
+            Function.Call(Hash.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, text);
+            Function.Call(Hash.END_TEXT_COMMAND_DISPLAY_TEXT, x, y, 0);
+            Function.Call(Hash.SET_TEXT_CENTRE, false);
         }
 
         private static void Text(string text, float x, float y, float size, Color color)
