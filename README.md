@@ -2,6 +2,10 @@
 
 An offline BAWSAQ market for GTA V Enhanced on PC in Story Mode. It uses the installed game's original stock-detail renderer, Story Mode cash and save-owned holdings. Select BAWSAQ in the in-game phone to open the local market. The project source is MIT licensed.
 
+Inspired by **Fix BAWSAQ Offline for GTA V Legacy** by omesis-sec. This project adapts its reference prices and market parameters for Enhanced. The MIT attribution is included in [LICENSE](LICENSE). [Legacy project on GitHub](https://github.com/omesis-sec/fix-bawsaq-mod)
+
+The phone link hands off to a local browser instance after GTA's browser closes. Full integration would put the offline feed inside the original browser controller. The interfaces examined for Enhanced `1.0.1013.20` expose the current website and community-history reads. A supported way to register an offline feed with the original controller remains unverified.
+
 ## Build and test
 
 On Windows with .NET Framework 4.8, run the following from the project directory. The test suite uses the Windows C# compiler and has no game or package dependencies.
@@ -34,10 +38,10 @@ The installed Script Hook V is `3725.0.1013.20` and the installed ScriptHookVDot
 
 ### Local Story Mode market
 
-Build the local market against the installed Enhanced scripting assembly.
+Build the local market against the installed Enhanced scripting assembly. Substitute the path to the API DLL in your game installation.
 
 ```powershell
-.\build.ps1 -ShvdnReference '..\ScriptHookVDotNet3.dll' -BuildPhonePreview
+.\build.ps1 -ShvdnReference 'C:\path\to\ScriptHookVDotNet3.dll' -BuildPhonePreview
 ```
 
 The build stages `BawsaqOffline.PhonePreview.dll` and its opt-in INI in `build\phone-preview\`. With GTA closed, deploy those two files to the configured `scripts` folder. In Story Mode, select the original `www.bawsaq.com` link from the phone. With `EnablePhoneLinkHandoff=true`, the handoff starts as soon as the browser identifies BAWSAQ. The game's browser exits using its normal Story Mode close request, then the local stock page opens. If the handoff times out, close the browser from the maintenance page to open the same local market. With `EnablePhoneLinkHandoff=false`, the original website opens normally and the manual shortcut is available from its maintenance page. [Exact-build browser source](https://github.com/acidlabsdev/gtav-enhanced-scripts/blob/c9635c0ae26b9d960a9e0dfcff25521a796e8056/scripts/appinternet.c)
